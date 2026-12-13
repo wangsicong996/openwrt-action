@@ -60,6 +60,63 @@ download_extract() {
     mv "$extracted" "$dest"
 }
 
+kernel_tree_ready() {
+    local f
+    for f in "$SDK_DIR"/build_dir/target-*/linux-*/linux-*/modules.builtin; do
+        if [ -f "$f" ] && [ -f "${f%/modules.builtin}/.config" ]; then
+            return 0
+        fi
+    done
+    return 1
+}
+
+# The official SDK ships a prepared kernel tree. Later package builds need
+# linux-*/.config and modules.builtin. They are not rebuilt here.
+restore_kernel_tree() {
+    if kernel_tree_ready; then
+        echo "SDK kernel tree is present"
+        return 0
+    fi
+    echo "SDK kernel tree is missing; restoring it from the official SDK"
+    fetch_sha256sums
+    local tarname extracted d
+    tarname="$(pick_tarball 'openwrt-sdk-')"
+    if [ -z "$tarname" ]; then
+        echo "ERROR: openwrt-sdk tarball not found"
+        exit 1
+    fi
+    curl -fL --retry 5 -o "$WORK/$tarname" "$DL_BASE/$tarname"
+    rm -rf "$WORK/sdk-kernel"
+    mkdir -p "$WORK/sdk-kernel"
+    tar --zstd -xf "$WORK/$tarname" -C "$WORK/sdk-kernel"
+    rm -f "$WORK/$tarname"
+    extracted=""
+    for d in "$WORK"/sdk-kernel/openwrt-sdk-*; do
+        [ -d "$d/build_dir" ] || continue
+        extracted="$d"
+        break
+    done
+    if [ -z "$extracted" ]; then
+        echo "ERROR: official SDK build_dir not found"
+        exit 1
+    fi
+    rm -rf "$SDK_DIR/build_dir"
+    mkdir -p "$SDK_DIR/build_dir"
+    cp -a "$extracted/build_dir/." "$SDK_DIR/build_dir/"
+    rm -rf "$WORK/sdk-kernel"
+    if ! kernel_tree_ready; then
+        echo "ERROR: restored SDK still has no kernel tree"
+        exit 1
+    fi
+}
+
+install_luci_host() {
+    ./scripts/feeds install luci-base
+    ./scripts/feeds install lua
+    ./scripts/feeds install csstidy
+    ./scripts/feeds install luasrcdiet
+}
+
 require_prepared_sdk() {
     if [ ! -f "$SDK_DIR/.sdk-ready" ] || [ "$(cat "$SDK_DIR/.sdk-ready")" != "$RELEASE" ]; then
         echo "ERROR: prepared SDK for $RELEASE is missing."

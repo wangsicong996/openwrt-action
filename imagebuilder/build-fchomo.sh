@@ -11,7 +11,9 @@ FCHOMO_REF="${FCHOMO_REF:-master}"
 OUT="${DIST}/fchomo"
 
 cd "$SDK_DIR"
+restore_kernel_tree
 ./scripts/feeds install yq
+install_luci_host
 rm -rf package/openwrt-fchomo
 echo "fchomo: ${FCHOMO_URL} ${FCHOMO_REF}"
 git clone --depth 1 --branch "$FCHOMO_REF" --single-branch --no-checkout \

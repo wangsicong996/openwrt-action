@@ -30,6 +30,10 @@ if [ -f "$SDK_DIR/.sdk-ready" ] && [ "$(cat "$SDK_DIR/.sdk-ready")" = "$RELEASE"
         echo "SDK for $RELEASE is already prepared"
         "$go126" version
         "$go127" version
+        if ! kernel_tree_ready; then
+            restore_kernel_tree
+            touch "$WORK/.sdk-built-now"
+        fi
         exit 0
     fi
 fi
@@ -61,7 +65,9 @@ fi
 "$go126" version
 "$go127" version
 
-rm -rf dl build_dir bin logs tmp
+# Keep build_dir/target-*. It holds the SDK kernel tree. Deleting it makes
+# luci-app-fchomo and Passwall try to compile package/kernel/linux and fail.
+rm -rf dl bin logs tmp build_dir/host build_dir/hostpkg
 echo "$RELEASE" > "$SDK_DIR/.sdk-ready"
 touch "$WORK/.sdk-built-now"
 echo "Prepared SDK for $RELEASE"

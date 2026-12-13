@@ -13,6 +13,8 @@ PASSWALL_LUCI_REF="${PASSWALL_LUCI_REF:-main}"
 OUT="${DIST}/passwall"
 
 cd "$SDK_DIR"
+restore_kernel_tree
+install_luci_host
 {
     echo "src-git passwall_packages ${PASSWALL_PACKAGES_URL};${PASSWALL_PACKAGES_REF}"
     echo "src-git passwall_luci ${PASSWALL_LUCI_URL};${PASSWALL_LUCI_REF}"
