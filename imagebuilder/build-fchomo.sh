@@ -6,7 +6,7 @@ source "$(dirname "$0")/lib.sh"
 init_paths
 require_prepared_sdk
 
-FCHOMO_URL="${FCHOMO_URL:-https://github.com/fcshark-org/openwrt-fchomo.git}"
+FCHOMO_URL="${FCHOMO_URL:-https://github.com/wangsicong996/openwrt-fchomo.git}"
 FCHOMO_REF="${FCHOMO_REF:-master}"
 OUT="${DIST}/fchomo"
 

@@ -86,6 +86,14 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           tag="x86_64-${RELEASE}-${GITHUB_RUN_NUMBER}"
+          # Images first. Package files are uploaded afterwards so they sit below every image.
           gh release create "$tag" firmware/* \
             --title "OpenWrt ${RELEASE} x86_64 #${GITHUB_RUN_NUMBER}" \
             --notes-file firmware/UPGRADE.txt
+          shopt -s nullglob
+          pkgs=(dist/fchomo/*.apk dist/fchomo/*.ipk)
+          if [ "${#pkgs[@]}" -eq 0 ]; then
+            echo "ERROR: fchomo package files missing, cannot attach them to the release"
+            exit 1
+          fi
+          gh release upload "$tag" "${pkgs[@]}"

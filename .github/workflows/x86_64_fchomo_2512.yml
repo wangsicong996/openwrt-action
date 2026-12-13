@@ -1,4 +1,4 @@
-name: 2. Build fchomo for openwrt-25.12 x86_64
+name: 2. Build fchomo package for openwrt-25.12 x86_64
 
 on:
   workflow_dispatch:
@@ -8,22 +8,22 @@ on:
         type: string
         default: '25.12.6'
       fchomo_url:
-        description: 'fchomo 仓库。改成你自己的 fork 后再反复跑这个 Action'
+        description: 'fchomo 仓库。默认是改过界面名称的仓库'
         type: string
-        default: 'https://github.com/fcshark-org/openwrt-fchomo.git'
+        default: 'https://github.com/wangsicong996/openwrt-fchomo.git'
       fchomo_ref:
         description: 'fchomo 分支或 tag'
         type: string
         default: 'master'
 
 permissions:
-  contents: read
+  contents: write
   actions: write
 
 env:
   TZ: Asia/Shanghai
   RELEASE: ${{ github.event.inputs.release || '25.12.6' }}
-  FCHOMO_URL: ${{ github.event.inputs.fchomo_url || 'https://github.com/fcshark-org/openwrt-fchomo.git' }}
+  FCHOMO_URL: ${{ github.event.inputs.fchomo_url || 'https://github.com/wangsicong996/openwrt-fchomo.git' }}
   FCHOMO_REF: ${{ github.event.inputs.fchomo_ref || 'master' }}
 
 jobs:
@@ -89,3 +89,19 @@ jobs:
           path: dist/fchomo
           if-no-files-found: error
           retention-days: 14
+
+      - name: Publish fchomo Package Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="fchomo-x86_64-${RELEASE}-${GITHUB_RUN_NUMBER}"
+          notes="$RUNNER_TEMP/fchomo-install.txt"
+          cat > "$notes" << 'EOF'
+          25.12 的安装包是 .apk，不是 .ipk。系统里没有 opkg，ipk 装不上。
+
+          只更新界面、不刷整盘镜像：系统 -> 本地安装软件包。
+          按这个顺序拖进去：mihomo，然后 luci-app-fchomo，然后 luci-i18n-fchomo-zh-cn。
+          EOF
+          gh release create "$tag" dist/fchomo/* \
+            --title "fchomo ${RELEASE} x86_64 #${GITHUB_RUN_NUMBER}" \
+            --notes-file "$notes"
