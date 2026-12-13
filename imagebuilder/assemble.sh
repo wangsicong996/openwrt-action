@@ -57,7 +57,10 @@ if ls packages/*.apk >/dev/null 2>&1; then
         exit 1
     fi
     echo "Generating local apk index"
-    (cd packages && "$APK_BIN" mkndx --output packages.adb ./*.apk)
+    # SDK packages are signed with the SDK key, and the ImageBuilder packages
+    # are signed with the release key. apk rejects both unless this flag is set.
+    # ImageBuilder's own package_index target uses the same flag.
+    (cd packages && "$APK_BIN" mkndx --allow-untrusted --output packages.adb ./*.apk)
 fi
 make image \
     PROFILE="$PROFILE" \
