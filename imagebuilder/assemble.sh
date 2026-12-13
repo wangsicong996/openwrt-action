@@ -50,18 +50,10 @@ PACKAGES="$filtered"
 echo "ImageBuilder PROFILE=$PROFILE PACKAGES=$PACKAGES"
 
 cd "$IB_DIR"
-if ls packages/*.apk >/dev/null 2>&1; then
-    APK_BIN="$IB_DIR/staging_dir/host/bin/apk"
-    if [ ! -x "$APK_BIN" ]; then
-        echo "ERROR: local apk packages exist but ImageBuilder apk tool is missing"
-        exit 1
-    fi
-    echo "Generating local apk index"
-    # SDK packages are signed with the SDK key, and the ImageBuilder packages
-    # are signed with the release key. apk rejects both unless this flag is set.
-    # ImageBuilder's own package_index target uses the same flag.
-    (cd packages && "$APK_BIN" mkndx --allow-untrusted --output packages.adb ./*.apk)
-fi
+# Drop the stock index. make image signs a new one with keys/local-private-key.pem.
+# An index we sign ourselves is opened as UNTRUSTED, so apk sees none of the
+# packages that were copied into packages/.
+rm -f packages/packages.adb
 make image \
     PROFILE="$PROFILE" \
     PACKAGES="$PACKAGES" \
