@@ -42,6 +42,11 @@ cd "$SDK_DIR"
 ./scripts/feeds install golang
 ./scripts/feeds install golang1.27
 
+# A fresh SDK has no .config. Compiling then opens menuconfig, which exits
+# in Actions with "Error opening terminal: unknown."
+touch .config
+make defconfig
+
 echo "$(nproc) threads compile host Go 1.26 and Go 1.27"
 make package/golang/host/compile -j"$(nproc)" || make package/golang/host/compile -j1 V=s
 make package/golang1.27/host/compile -j"$(nproc)" || make package/golang1.27/host/compile -j1 V=s
