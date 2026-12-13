@@ -14,7 +14,7 @@ on:
       fchomo_ref:
         description: 'fchomo 分支或 tag'
         type: string
-        default: 'master'
+        default: 'main'
 
 permissions:
   contents: write
@@ -24,7 +24,7 @@ env:
   TZ: Asia/Shanghai
   RELEASE: ${{ github.event.inputs.release || '25.12.6' }}
   FCHOMO_URL: ${{ github.event.inputs.fchomo_url || 'https://github.com/wangsicong996/openwrt-fchomo.git' }}
-  FCHOMO_REF: ${{ github.event.inputs.fchomo_ref || 'master' }}
+  FCHOMO_REF: ${{ github.event.inputs.fchomo_ref || 'main' }}
 
 jobs:
   Build:

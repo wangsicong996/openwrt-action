@@ -7,7 +7,7 @@ init_paths
 require_prepared_sdk
 
 FCHOMO_URL="${FCHOMO_URL:-https://github.com/wangsicong996/openwrt-fchomo.git}"
-FCHOMO_REF="${FCHOMO_REF:-master}"
+FCHOMO_REF="${FCHOMO_REF:-main}"
 OUT="${DIST}/fchomo"
 
 cd "$SDK_DIR"
