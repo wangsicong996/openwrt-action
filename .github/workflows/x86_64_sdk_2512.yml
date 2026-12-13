@@ -1,0 +1,77 @@
+name: Prepare SDK openwrt-25.12 x86_64
+
+on:
+  workflow_dispatch:
+    inputs:
+      release:
+        description: '官方 25.12.x 版本号'
+        type: string
+        default: '25.12.6'
+      force_rebuild:
+        description: '忽略已有缓存，重新准备 SDK 和 Go'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  actions: write
+
+env:
+  TZ: Asia/Shanghai
+  RELEASE: ${{ github.event.inputs.release || '25.12.6' }}
+
+jobs:
+  Prepare:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Free Up Disk Space
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          sudo -E apt-get -qq update
+          sudo -E apt-get -qq -y purge ghc* zulu* google* dotnet* mysql* php apache2 azure-cli firefox powershell || true
+          sudo -E apt-get -y autoremove --purge
+          sudo -E apt-get -y clean
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc
+          docker image prune -a -f || true
+
+      - name: Initialize Environment
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          sudo -E apt-get -qq -y upgrade
+          sudo -E apt-get -y install $(cat "$GITHUB_WORKSPACE/openwrt-env") zstd python3
+          sudo -E apt-get -y autoremove --purge
+          sudo -E apt-get -y clean
+          sudo ln -sf /usr/share/zoneinfo/Asia/Shanghai /etc/localtime
+          chmod +x imagebuilder/*.sh
+
+      - name: Restore Prepared SDK
+        if: github.event.inputs.force_rebuild != 'true'
+        uses: actions/cache/restore@v4
+        with:
+          path: workspace/sdk
+          key: sdk-x86_64-${{ env.RELEASE }}-v1-${{ github.run_id }}
+          restore-keys: |
+            sdk-x86_64-${{ env.RELEASE }}-v1-
+
+      - name: Prepare SDK
+        env:
+          FORCE_REBUILD: ${{ github.event.inputs.force_rebuild }}
+        run: |
+          bash imagebuilder/prepare-sdk.sh
+          if [ -f workspace/.sdk-built-now ]; then
+            echo "SAVE_SDK=true" >> "$GITHUB_ENV"
+          else
+            echo "SAVE_SDK=false" >> "$GITHUB_ENV"
+          fi
+
+      - name: Save Prepared SDK
+        if: env.SAVE_SDK == 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: workspace/sdk
+          key: sdk-x86_64-${{ env.RELEASE }}-v1-${{ github.run_id }}

@@ -1,0 +1,21 @@
+#!/bin/sh
+# Install one package dropped into the LuCI page.
+# Only the two upload paths are accepted.
+set -eu
+file="${1:-}"
+case "$file" in
+    /tmp/localpkg-upload.apk)
+        apk add --allow-untrusted "$file"
+        ;;
+    /tmp/localpkg-upload.ipk)
+        if ! command -v opkg >/dev/null 2>&1; then
+            echo "这份固件使用 apk，没有 opkg，不能安装 .ipk。请改用 .apk。" >&2
+            exit 1
+        fi
+        opkg install "$file"
+        ;;
+    *)
+        echo "只接受 .apk 或 .ipk。" >&2
+        exit 1
+        ;;
+esac

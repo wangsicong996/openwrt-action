@@ -80,6 +80,13 @@ dns2socks
 microsocks
 tcping
 lyaml
+# fchomo from SDK. yq and kmod-inet-diag come from the official repos.
+luci-app-fchomo
+luci-i18n-fchomo-zh-cn
+mihomo
+yq
+kmod-inet-diag
+kmod-netlink-diag
 coreutils
 coreutils-base64
 coreutils-nohup

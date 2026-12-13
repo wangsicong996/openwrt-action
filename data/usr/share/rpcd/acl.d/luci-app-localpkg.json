@@ -1,0 +1,19 @@
+{
+	"luci-app-localpkg": {
+		"description": "Install a local apk or ipk dropped onto the LuCI page",
+		"read": {
+			"cgi-io": [ "exec" ]
+		},
+		"write": {
+			"file": {
+				"/usr/libexec/localpkg-install": [ "exec" ],
+				"/usr/libexec/localpkg-install *": [ "exec" ],
+				"/tmp/localpkg-upload.apk": [ "write" ],
+				"/tmp/localpkg-upload.ipk": [ "write" ]
+			},
+			"ubus": {
+				"file": [ "exec", "remove" ]
+			}
+		}
+	}
+}

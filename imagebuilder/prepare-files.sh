@@ -20,4 +20,13 @@ exit 0
 EOF
 chmod 0755 "$DEST/etc/uci-defaults/99-lan-ip"
 
+install -D -m 0644 "$ROOT/data/usr/share/luci/menu.d/luci-app-localpkg.json" \
+    "$DEST/usr/share/luci/menu.d/luci-app-localpkg.json"
+install -D -m 0644 "$ROOT/data/usr/share/rpcd/acl.d/luci-app-localpkg.json" \
+    "$DEST/usr/share/rpcd/acl.d/luci-app-localpkg.json"
+install -D -m 0644 "$ROOT/data/www/luci-static/resources/view/localpkg.js" \
+    "$DEST/www/luci-static/resources/view/localpkg.js"
+install -D -m 0755 "$ROOT/data/usr/libexec/localpkg-install" \
+    "$DEST/usr/libexec/localpkg-install"
+
 echo "ImageBuilder files overlay ready: $DEST"
