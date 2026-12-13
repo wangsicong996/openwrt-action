@@ -17,10 +17,10 @@ SmartDNS,FakeDNS,ChinaDNS-NG,Turbo-ACC等组件建议勿选
 ## 当前构建
 只保留官方 OpenWrt 25.12 的 x86_64。编译拆成四步，后两步可以反复单独跑：
 
-1. `Prepare SDK openwrt-25.12 x86_64`：下载官方 SDK，编译 Go 1.26 和 Go 1.27。每个版本做一次，结果放进缓存。
-2. `Build Passwall for openwrt-25.12 x86_64`：只编译 Passwall。输入里把仓库改成自己的 fork 后再反复跑。
-3. `Build fchomo for openwrt-25.12 x86_64`：只编译 fchomo。同样可以改成自己的 fork。
-4. `Assemble openwrt-25.12 x86_64 firmware`：用官方 ImageBuilder 把最近一次成功的两个软件包打进镜像。这一步不编译。镜像同时上传到 Actions 产物和 GitHub Release。网页升级请用 `squashfs-combined-efi.img.gz`。系统里有「本地安装软件包」，可以把 `.apk` 或 `.ipk` 拖进去安装。
+- `1. Prepare SDK openwrt-25.12 x86_64`：必须先跑。下载官方 SDK，编译 Go 1.26 和 Go 1.27。每个版本做一次，结果放进缓存。
+- `2. Build Passwall for openwrt-25.12 x86_64`：可单独反复跑。输入里把仓库改成自己的 fork。
+- `2. Build fchomo for openwrt-25.12 x86_64`：可单独反复跑。同样可以改成自己的 fork。
+- `3. Assemble openwrt-25.12 x86_64 firmware`：等要用的 2 都成功后再跑。用官方 ImageBuilder 把最近一次成功的软件包打进镜像。这一步不编译。镜像同时上传到 Actions 产物和 GitHub Release。网页升级请用 `squashfs-combined-efi.img.gz`。系统里有「本地安装软件包」，可以把 `.apk` 或 `.ipk` 拖进去安装。
 
 23.05、24.10、整树编译，以及其他架构已经删除。
 

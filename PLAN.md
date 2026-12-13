@@ -4,7 +4,7 @@
 
 只保留官方 OpenWrt 25.12 的 x86_64。23.05、24.10、整树编译的配置和脚本已经删除，bcm、ipq、rockchip 的目标清单也已删除。镜像仍使用 `data/etc` 里的 banner、型号名和 IPv6 前缀脚本。
 
-编译分成四步。Prepare SDK 只做一次，缓存官方 SDK 和两套 Go。Build Passwall、Build fchomo 各自恢复这份缓存，只编译自己的仓库，输入可以换成自己的 fork。Assemble 只把最近一次成功的两个软件包装进官方 ImageBuilder，不再编译。
+编译分成四步。`1. Prepare SDK` 必须先跑，只做一次，缓存官方 SDK 和两套 Go。`2. Build Passwall`、`2. Build fchomo` 可以各自反复跑，恢复这份缓存，只编译自己的仓库，输入可以换成自己的 fork。`3. Assemble` 等要用的 2 成功后再跑，只把最近一次成功的软件包装进官方 ImageBuilder，不再编译。
 
 ## 镜像上传和网页升级
 

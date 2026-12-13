@@ -1,4 +1,4 @@
-name: Assemble openwrt-25.12 x86_64 firmware
+name: 3. Assemble openwrt-25.12 x86_64 firmware
 
 on:
   workflow_dispatch:
