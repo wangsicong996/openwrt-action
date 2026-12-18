@@ -73,6 +73,8 @@ PACKAGES="$filtered"
 echo "ImageBuilder PROFILE=$PROFILE PACKAGES=$PACKAGES"
 
 cd "$IB_DIR"
+# apk in this ImageBuilder does not fetch local packages whose version contains '~'.
+python3 "$GITHUB_WORKSPACE/imagebuilder/fix-apk-tilde.py" packages
 # Drop the stock index. make image signs a new one with keys/local-private-key.pem.
 # An index we sign ourselves is opened as UNTRUSTED, so apk sees none of the
 # packages that were copied into packages/.
