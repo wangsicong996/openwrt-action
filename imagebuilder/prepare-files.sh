@@ -14,6 +14,15 @@ chmod 0755 "$DEST/etc/hotplug.d/iface/92-ula-prefix"
 
 cat > "$DEST/etc/uci-defaults/99-lan-ip" << 'EOF'
 #!/bin/sh
+# Fresh install only. A sysupgrade that keeps settings restores the old
+# /etc/config/network, then runs this script again. Host keys are part of
+# that backup and do not exist yet on a first boot, so their presence means
+# the saved LAN address must be left alone.
+if [ -s /etc/dropbear/dropbear_ed25519_host_key ] \
+	|| [ -s /etc/dropbear/dropbear_rsa_host_key ] \
+	|| [ -s /etc/uhttpd.key ]; then
+	exit 0
+fi
 uci -q set network.lan.ipaddr='192.168.2.1'
 uci -q commit network
 exit 0
