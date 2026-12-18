@@ -1,16 +1,14 @@
 #!/usr/bin/env python3
-# ImageBuilder's apk cannot fetch a local package whose version contains '~'.
-# luci git versions look like 26.347.64163~814e9de. Rewrite that to a dash
-# before the index is built, so the filename and pkgver stay in agreement.
+# ImageBuilder apk cannot fetch a local package whose pkgver contains '~'.
+# Official packages such as base-files also use '~', and those still install
+# from the upstream repository. Only the packages passed on the command line
+# are rewritten.
 import gzip
 import io
-import re
 import sys
 import tarfile
 import zlib
 from pathlib import Path
-
-VERSION_RE = re.compile(r"^(?P<name>.+)-(?P<ver>\d[\d.]*~[0-9A-Fa-f]+)\.apk$")
 
 
 def gzip_members(data):
@@ -28,66 +26,80 @@ def gzip_members(data):
     return members, data[index:]
 
 
-def rewrite_control(payload, old_ver, new_ver):
+def pkginfo_from_tar(payload):
     try:
         with tarfile.open(fileobj=io.BytesIO(payload), mode="r:") as tar:
             names = tar.getnames()
+            member = None
+            for name in (".PKGINFO", "./.PKGINFO"):
+                if name in names:
+                    member = name
+                    break
+            if member is None:
+                return None
+            return tar.extractfile(member).read().decode()
     except tarfile.TarError:
         return None
-    if ".PKGINFO" not in names and "./.PKGINFO" not in names:
-        return None
-    old = old_ver.encode()
-    new = new_ver.encode()
-    if len(old) != len(new) or old not in payload:
-        raise SystemExit(f"control archive has no same-length version {old_ver}")
-    return payload.replace(old, new)
+
+
+def field(text, key):
+    prefix = key + " = "
+    for line in text.splitlines():
+        if line.startswith(prefix):
+            return line[len(prefix) :]
+    return None
 
 
 def rewrite_apk(path):
-    match = VERSION_RE.match(path.name)
-    if not match:
-        raise SystemExit(f"cannot parse '~' version in {path.name}")
-    old_ver = match.group("ver")
-    new_ver = old_ver.replace("~", "-")
-    new_path = path.with_name(f"{match.group('name')}-{new_ver}.apk")
     data = path.read_bytes()
-    if data.startswith(b"\x1f\x8b"):
-        members, tail = gzip_members(data)
-        replaced = False
-        chunks = []
-        for payload, raw in members:
-            updated = rewrite_control(payload, old_ver, new_ver)
-            if updated is None:
-                chunks.append(raw)
-                continue
-            chunks.append(gzip.compress(updated, mtime=0))
-            replaced = True
-        if not replaced:
-            raise SystemExit(f"{path.name}: no .PKGINFO member to rewrite")
-        new_path.write_bytes(b"".join(chunks) + tail)
-    else:
-        old = old_ver.encode()
-        new = new_ver.encode()
-        if old not in data:
-            raise SystemExit(f"{path.name}: version {old_ver} not found inside package")
-        new_path.write_bytes(data.replace(old, new))
-    path.unlink()
+    if not data.startswith(b"\x1f\x8b"):
+        if "~" not in path.name:
+            return
+        raise SystemExit(f"{path.name}: '~' in the filename but the package is not a control archive")
+
+    members, tail = gzip_members(data)
+    control_at = None
+    pkgname = None
+    pkgver = None
+    for index, (payload, _raw) in enumerate(members):
+        text = pkginfo_from_tar(payload)
+        if text is None:
+            continue
+        pkgname = field(text, "pkgname")
+        pkgver = field(text, "pkgver")
+        control_at = index
+        break
+    if control_at is None or not pkgname or not pkgver or "~" not in pkgver:
+        return
+
+    new_ver = pkgver.replace("~", "-")
+    old = pkgver.encode()
+    new = new_ver.encode()
+    payload, _raw = members[control_at]
+    if old not in payload or len(old) != len(new):
+        raise SystemExit(f"{path.name}: pkgver {pkgver} is not a same-length string in the control archive")
+    chunks = []
+    for index, (member, raw) in enumerate(members):
+        if index == control_at:
+            chunks.append(gzip.compress(member.replace(old, new), mtime=0))
+        else:
+            chunks.append(raw)
+    new_path = path.with_name(f"{pkgname}-{new_ver}.apk")
+    new_path.write_bytes(b"".join(chunks) + tail)
+    if new_path != path:
+        path.unlink()
     print(f"rewrote {path.name} -> {new_path.name}")
-    return new_path
 
 
 def main():
-    if len(sys.argv) != 2:
-        raise SystemExit(f"usage: {sys.argv[0]} PACKAGES_DIR")
-    directory = Path(sys.argv[1])
-    found = False
-    for path in sorted(directory.glob("*.apk")):
-        if "~" not in path.name:
-            continue
-        found = True
-        rewrite_apk(path)
-    if not found:
-        print("no apk versions contain '~'")
+    if len(sys.argv) < 2:
+        raise SystemExit(f"usage: {sys.argv[0]} PACKAGE_DIR...")
+    for directory in sys.argv[1:]:
+        root = Path(directory)
+        if not root.is_dir():
+            raise SystemExit(f"not a directory: {directory}")
+        for path in sorted(root.glob("*.apk")):
+            rewrite_apk(path)
 
 
 if __name__ == "__main__":

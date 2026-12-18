@@ -38,6 +38,10 @@ if [ "$ASSEMBLE_PACKAGES" = "both" ] || [ "$ASSEMBLE_PACKAGES" = "fchomo" ]; the
     sources+=("${DIST}/fchomo")
 fi
 
+# Only the packages we built. ImageBuilder already ships base-files and others
+# whose versions contain '~'; those install from the official repository.
+python3 "$GITHUB_WORKSPACE/imagebuilder/fix-apk-tilde.py" "${sources[@]}"
+
 download_extract 'openwrt-imagebuilder-' "$IB_DIR"
 mkdir -p "$IB_DIR/packages"
 find "${sources[@]}" -type f \( -name '*.apk' -o -name '*.ipk' \) -exec cp -v {} "$IB_DIR/packages/" \;
@@ -73,8 +77,6 @@ PACKAGES="$filtered"
 echo "ImageBuilder PROFILE=$PROFILE PACKAGES=$PACKAGES"
 
 cd "$IB_DIR"
-# apk in this ImageBuilder does not fetch local packages whose version contains '~'.
-python3 "$GITHUB_WORKSPACE/imagebuilder/fix-apk-tilde.py" packages
 # Drop the stock index. make image signs a new one with keys/local-private-key.pem.
 # An index we sign ourselves is opened as UNTRUSTED, so apk sees none of the
 # packages that were copied into packages/.
