@@ -7,6 +7,14 @@ on:
         description: '官方 25.12.x 版本号，必须和 Prepare SDK 相同'
         type: string
         default: '25.12.6'
+      packages:
+        description: '打进镜像的软件包。只选其中一个时，只用那个 Action 2 最近一次成功的包。'
+        type: choice
+        default: both
+        options:
+          - both
+          - passwall
+          - fchomo
 
 permissions:
   contents: write
@@ -15,6 +23,7 @@ permissions:
 env:
   TZ: Asia/Shanghai
   RELEASE: ${{ github.event.inputs.release || '25.12.6' }}
+  ASSEMBLE_PACKAGES: ${{ github.event.inputs.packages || 'both' }}
   PACKAGES_FILE: imagebuilder/packages-2512.txt
   ROOTFS_PARTSIZE: '768'
 
@@ -65,8 +74,23 @@ jobs:
             mkdir -p "$dest"
             gh run download "$run_id" --name "$name" --dir "$dest"
           }
-          download_latest x86_64_passwall_2512.yml packages-passwall dist/passwall
-          download_latest x86_64_fchomo_2512.yml packages-fchomo dist/fchomo
+          case "$ASSEMBLE_PACKAGES" in
+            both|passwall)
+              download_latest x86_64_passwall_2512.yml packages-passwall dist/passwall
+              ;;
+          esac
+          case "$ASSEMBLE_PACKAGES" in
+            both|fchomo)
+              download_latest x86_64_fchomo_2512.yml packages-fchomo dist/fchomo
+              ;;
+          esac
+          case "$ASSEMBLE_PACKAGES" in
+            both|passwall|fchomo) ;;
+            *)
+              echo "ERROR: packages must be both, passwall, or fchomo"
+              exit 1
+              ;;
+          esac
 
       - name: Assemble Firmware
         run: bash imagebuilder/assemble.sh
@@ -88,12 +112,22 @@ jobs:
           tag="x86_64-${RELEASE}-${GITHUB_RUN_NUMBER}"
           # Images first. Package files are uploaded afterwards so they sit below every image.
           gh release create "$tag" firmware/* \
-            --title "OpenWrt ${RELEASE} x86_64 #${GITHUB_RUN_NUMBER}" \
+            --title "OpenWrt ${RELEASE} x86_64 #${GITHUB_RUN_NUMBER} (${ASSEMBLE_PACKAGES})" \
             --notes-file firmware/UPGRADE.txt
           shopt -s nullglob
-          pkgs=(dist/fchomo/*.apk dist/fchomo/*.ipk)
-          if [ "${#pkgs[@]}" -eq 0 ]; then
-            echo "ERROR: fchomo package files missing, cannot attach them to the release"
+          pkgs=()
+          case "$ASSEMBLE_PACKAGES" in
+            both|passwall) pkgs+=(dist/passwall/*.apk dist/passwall/*.ipk) ;;
+          esac
+          case "$ASSEMBLE_PACKAGES" in
+            both|fchomo) pkgs+=(dist/fchomo/*.apk dist/fchomo/*.ipk) ;;
+          esac
+          existing=()
+          for f in "${pkgs[@]}"; do
+            [ -f "$f" ] && existing+=("$f")
+          done
+          if [ "${#existing[@]}" -eq 0 ]; then
+            echo "ERROR: selected package files missing, cannot attach them to the release"
             exit 1
           fi
-          gh release upload "$tag" "${pkgs[@]}"
+          gh release upload "$tag" "${existing[@]}"

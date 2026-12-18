@@ -13,20 +13,43 @@ if [ ! -f "$PACKAGES_FILE" ]; then
     echo "ERROR: packages file not found: $PACKAGES_FILE"
     exit 1
 fi
-if [ ! -d "${DIST}/passwall" ] || [ ! -d "${DIST}/fchomo" ]; then
-    echo "ERROR: dist/passwall and dist/fchomo are both required."
-    echo "Run Build Passwall and Build fchomo before assembling the image."
-    exit 1
+ASSEMBLE_PACKAGES="${ASSEMBLE_PACKAGES:-both}"
+case "$ASSEMBLE_PACKAGES" in
+    both|passwall|fchomo) ;;
+    *)
+        echo "ERROR: ASSEMBLE_PACKAGES must be both, passwall, or fchomo"
+        exit 1
+        ;;
+esac
+
+sources=()
+if [ "$ASSEMBLE_PACKAGES" = "both" ] || [ "$ASSEMBLE_PACKAGES" = "passwall" ]; then
+    if [ ! -d "${DIST}/passwall" ]; then
+        echo "ERROR: dist/passwall is required. Run Build Passwall first."
+        exit 1
+    fi
+    sources+=("${DIST}/passwall")
+fi
+if [ "$ASSEMBLE_PACKAGES" = "both" ] || [ "$ASSEMBLE_PACKAGES" = "fchomo" ]; then
+    if [ ! -d "${DIST}/fchomo" ]; then
+        echo "ERROR: dist/fchomo is required. Run Build fchomo first."
+        exit 1
+    fi
+    sources+=("${DIST}/fchomo")
 fi
 
 download_extract 'openwrt-imagebuilder-' "$IB_DIR"
 mkdir -p "$IB_DIR/packages"
-find "${DIST}/passwall" "${DIST}/fchomo" -type f \( -name '*.apk' -o -name '*.ipk' \) -exec cp -v {} "$IB_DIR/packages/" \;
-require_pkg "$IB_DIR/packages" luci-app-passwall
-require_pkg "$IB_DIR/packages" sing-box
-require_pkg "$IB_DIR/packages" xray-core
-require_pkg "$IB_DIR/packages" mihomo
-require_pkg "$IB_DIR/packages" luci-app-fchomo
+find "${sources[@]}" -type f \( -name '*.apk' -o -name '*.ipk' \) -exec cp -v {} "$IB_DIR/packages/" \;
+if [ "$ASSEMBLE_PACKAGES" = "both" ] || [ "$ASSEMBLE_PACKAGES" = "passwall" ]; then
+    require_pkg "$IB_DIR/packages" luci-app-passwall
+    require_pkg "$IB_DIR/packages" sing-box
+    require_pkg "$IB_DIR/packages" xray-core
+fi
+if [ "$ASSEMBLE_PACKAGES" = "both" ] || [ "$ASSEMBLE_PACKAGES" = "fchomo" ]; then
+    require_pkg "$IB_DIR/packages" mihomo
+    require_pkg "$IB_DIR/packages" luci-app-fchomo
+fi
 
 bash "$GITHUB_WORKSPACE/imagebuilder/prepare-files.sh" "$FILES_DIR"
 
@@ -114,6 +137,18 @@ ext4-combined-efi.img.gz 是整盘镜像，用来写入新硬盘，不要拿它�
 如果某个文件被拆成 .img.gz.00、.img.gz.01，先在电脑上拼回去再上传：
   cat 文件名.img.gz.00 文件名.img.gz.01 > 文件名.img.gz
 EOF
+
+case "$ASSEMBLE_PACKAGES" in
+    passwall)
+        echo "这次镜像只放入最近一次成功的 Passwall 包，没有 FullCombo Shark。" >> "$FW_DIR/UPGRADE.txt"
+        ;;
+    fchomo)
+        echo "这次镜像只放入最近一次成功的 FullCombo Shark 包，没有 Passwall。" >> "$FW_DIR/UPGRADE.txt"
+        ;;
+    *)
+        echo "这次镜像放入最近一次成功的 Passwall 和 FullCombo Shark 包。" >> "$FW_DIR/UPGRADE.txt"
+        ;;
+esac
 
 echo "Firmware ready to upload:"
 ls -lh "$FW_DIR"
