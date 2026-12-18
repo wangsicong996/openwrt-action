@@ -60,5 +60,7 @@ if [ "$found" != "1" ]; then
 fi
 require_pkg "$OUT" mihomo
 require_pkg "$OUT" luci-app-fchomo
+sha="$(git -C package/openwrt-fchomo rev-parse HEAD)"
+printf 'sha=%s\n' "$sha" > "$OUT/source.txt"
 echo "fchomo packages:"
 ls -lh "$OUT"

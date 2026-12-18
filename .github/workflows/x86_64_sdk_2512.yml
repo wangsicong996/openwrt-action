@@ -11,14 +11,22 @@ on:
         description: '忽略已有缓存，重新准备 SDK 和 Go'
         type: boolean
         default: false
+  workflow_call:
+    inputs:
+      release:
+        type: string
+        default: '25.12.6'
+      force_rebuild:
+        type: boolean
+        default: false
 
 permissions:
-  contents: read
+  contents: write
   actions: write
 
 env:
   TZ: Asia/Shanghai
-  RELEASE: ${{ github.event.inputs.release || '25.12.6' }}
+  RELEASE: ${{ inputs.release || '25.12.6' }}
 
 jobs:
   Prepare:
@@ -50,7 +58,7 @@ jobs:
           chmod +x imagebuilder/*.sh
 
       - name: Restore Prepared SDK
-        if: github.event.inputs.force_rebuild != 'true'
+        if: inputs.force_rebuild != true
         uses: actions/cache/restore@v4
         with:
           path: workspace/sdk
@@ -60,7 +68,7 @@ jobs:
 
       - name: Prepare SDK
         env:
-          FORCE_REBUILD: ${{ github.event.inputs.force_rebuild }}
+          FORCE_REBUILD: ${{ inputs.force_rebuild == true && 'true' || 'false' }}
         run: |
           bash imagebuilder/prepare-sdk.sh
           if [ -f workspace/.sdk-built-now ]; then
@@ -75,3 +83,8 @@ jobs:
         with:
           path: workspace/sdk
           key: sdk-x86_64-${{ env.RELEASE }}-v1-${{ github.run_id }}
+
+      - name: Publish SDK Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash imagebuilder/sdk-store.sh publish

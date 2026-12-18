@@ -15,6 +15,17 @@ on:
         description: 'fchomo 分支或 tag'
         type: string
         default: 'main'
+  workflow_call:
+    inputs:
+      release:
+        type: string
+        default: '25.12.6'
+      fchomo_url:
+        type: string
+        default: 'https://github.com/wangsicong996/openwrt-fchomo.git'
+      fchomo_ref:
+        type: string
+        default: 'main'
 
 permissions:
   contents: write
@@ -22,9 +33,9 @@ permissions:
 
 env:
   TZ: Asia/Shanghai
-  RELEASE: ${{ github.event.inputs.release || '25.12.6' }}
-  FCHOMO_URL: ${{ github.event.inputs.fchomo_url || 'https://github.com/wangsicong996/openwrt-fchomo.git' }}
-  FCHOMO_REF: ${{ github.event.inputs.fchomo_ref || 'main' }}
+  RELEASE: ${{ inputs.release || '25.12.6' }}
+  FCHOMO_URL: ${{ inputs.fchomo_url || 'https://github.com/wangsicong996/openwrt-fchomo.git' }}
+  FCHOMO_REF: ${{ inputs.fchomo_ref || 'main' }}
 
 jobs:
   Build:
@@ -63,21 +74,10 @@ jobs:
           restore-keys: |
             sdk-x86_64-${{ env.RELEASE }}-v1-
 
-      - name: Prepare SDK When Cache Is Missing
-        run: |
-          bash imagebuilder/prepare-sdk.sh
-          if [ -f workspace/.sdk-built-now ]; then
-            echo "SAVE_SDK=true" >> "$GITHUB_ENV"
-          else
-            echo "SAVE_SDK=false" >> "$GITHUB_ENV"
-          fi
-
-      - name: Save Prepared SDK
-        if: env.SAVE_SDK == 'true'
-        uses: actions/cache/save@v4
-        with:
-          path: workspace/sdk
-          key: sdk-x86_64-${{ env.RELEASE }}-v1-${{ github.run_id }}
+      - name: Restore Permanent SDK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash imagebuilder/sdk-store.sh restore
 
       - name: Compile fchomo
         run: bash imagebuilder/build-fchomo.sh
@@ -94,13 +94,14 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          tag="fchomo-x86_64-${RELEASE}-${GITHUB_RUN_NUMBER}"
+          tag="fchomo-x86_64-${RELEASE}-${GITHUB_RUN_ID}"
           notes="$RUNNER_TEMP/fchomo-install.txt"
           cat > "$notes" << 'EOF'
           25.12 的安装包是 .apk，不是 .ipk。系统里没有 opkg，ipk 装不上。
 
           只更新界面、不刷整盘镜像：系统 -> 本地安装软件包。
           按这个顺序拖进去：mihomo，然后 luci-app-fchomo，然后 luci-i18n-fchomo-zh-cn。
+          这个 Release 会一直保留，直到手动删除。
           EOF
           gh release create "$tag" dist/fchomo/* \
             --title "fchomo ${RELEASE} x86_64 #${GITHUB_RUN_NUMBER}" \

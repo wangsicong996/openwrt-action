@@ -99,5 +99,11 @@ fi
 require_pkg "$OUT" luci-app-passwall
 require_pkg "$OUT" sing-box
 require_pkg "$OUT" xray-core
+packages_sha="$(git -C feeds/passwall_packages rev-parse HEAD)"
+luci_sha="$(git -C feeds/passwall_luci rev-parse HEAD)"
+cat > "$OUT/source.txt" << EOF
+packages_sha=${packages_sha}
+luci_sha=${luci_sha}
+EOF
 echo "Passwall packages:"
 ls -lh "$OUT"

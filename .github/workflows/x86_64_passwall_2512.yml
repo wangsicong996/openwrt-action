@@ -23,18 +23,35 @@ on:
         description: 'LuCI 仓库分支或 tag'
         type: string
         default: 'main'
+  workflow_call:
+    inputs:
+      release:
+        type: string
+        default: '25.12.6'
+      passwall_packages_url:
+        type: string
+        default: 'https://github.com/Openwrt-Passwall/openwrt-passwall-packages.git'
+      passwall_packages_ref:
+        type: string
+        default: 'main'
+      passwall_luci_url:
+        type: string
+        default: 'https://github.com/Openwrt-Passwall/openwrt-passwall.git'
+      passwall_luci_ref:
+        type: string
+        default: 'main'
 
 permissions:
-  contents: read
+  contents: write
   actions: write
 
 env:
   TZ: Asia/Shanghai
-  RELEASE: ${{ github.event.inputs.release || '25.12.6' }}
-  PASSWALL_PACKAGES_URL: ${{ github.event.inputs.passwall_packages_url || 'https://github.com/Openwrt-Passwall/openwrt-passwall-packages.git' }}
-  PASSWALL_PACKAGES_REF: ${{ github.event.inputs.passwall_packages_ref || 'main' }}
-  PASSWALL_LUCI_URL: ${{ github.event.inputs.passwall_luci_url || 'https://github.com/Openwrt-Passwall/openwrt-passwall.git' }}
-  PASSWALL_LUCI_REF: ${{ github.event.inputs.passwall_luci_ref || 'main' }}
+  RELEASE: ${{ inputs.release || '25.12.6' }}
+  PASSWALL_PACKAGES_URL: ${{ inputs.passwall_packages_url || 'https://github.com/Openwrt-Passwall/openwrt-passwall-packages.git' }}
+  PASSWALL_PACKAGES_REF: ${{ inputs.passwall_packages_ref || 'main' }}
+  PASSWALL_LUCI_URL: ${{ inputs.passwall_luci_url || 'https://github.com/Openwrt-Passwall/openwrt-passwall.git' }}
+  PASSWALL_LUCI_REF: ${{ inputs.passwall_luci_ref || 'main' }}
 
 jobs:
   Build:
@@ -73,21 +90,10 @@ jobs:
           restore-keys: |
             sdk-x86_64-${{ env.RELEASE }}-v1-
 
-      - name: Prepare SDK When Cache Is Missing
-        run: |
-          bash imagebuilder/prepare-sdk.sh
-          if [ -f workspace/.sdk-built-now ]; then
-            echo "SAVE_SDK=true" >> "$GITHUB_ENV"
-          else
-            echo "SAVE_SDK=false" >> "$GITHUB_ENV"
-          fi
-
-      - name: Save Prepared SDK
-        if: env.SAVE_SDK == 'true'
-        uses: actions/cache/save@v4
-        with:
-          path: workspace/sdk
-          key: sdk-x86_64-${{ env.RELEASE }}-v1-${{ github.run_id }}
+      - name: Restore Permanent SDK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash imagebuilder/sdk-store.sh restore
 
       - name: Compile Passwall
         run: bash imagebuilder/build-passwall.sh
@@ -99,3 +105,17 @@ jobs:
           path: dist/passwall
           if-no-files-found: error
           retention-days: 14
+
+      - name: Publish Passwall Package Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="passwall-x86_64-${RELEASE}-${GITHUB_RUN_ID}"
+          notes="$RUNNER_TEMP/passwall-install.txt"
+          cat > "$notes" << 'EOF'
+          25.12 的安装包是 .apk，不是 .ipk。
+          这个 Release 会一直保留，直到手动删除。
+          EOF
+          gh release create "$tag" dist/passwall/* \
+            --title "Passwall ${RELEASE} x86_64 ${GITHUB_RUN_ID}" \
+            --notes-file "$notes"

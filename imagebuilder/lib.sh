@@ -120,7 +120,7 @@ install_luci_host() {
 require_prepared_sdk() {
     if [ ! -f "$SDK_DIR/.sdk-ready" ] || [ "$(cat "$SDK_DIR/.sdk-ready")" != "$RELEASE" ]; then
         echo "ERROR: prepared SDK for $RELEASE is missing."
-        echo "Run the Prepare SDK workflow first, or rerun this workflow so it can build the SDK cache."
+        echo "Run Action 1 first. Action 2 does not compile the SDK."
         exit 1
     fi
 }

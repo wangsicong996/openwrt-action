@@ -8,27 +8,135 @@ on:
         type: string
         default: '25.12.6'
       packages:
-        description: '打进镜像的软件包。只选其中一个时，只用那个 Action 2 最近一次成功的包。'
+        description: '打进镜像的软件包。只选其中一个时，只用那个 Action 2。'
         type: choice
         default: both
         options:
           - both
           - passwall
           - fchomo
+      plan:
+        description: 'auto：不编译 1。所选的 2 没有永久包，或仓库有新提交，就先编译那个 2，再编译 3。123：1、所选的 2、3 都重新编译。13：重新编译 1；所选的 2 没有永久包或有新提交时也先编译，再编译 3。'
+        type: choice
+        default: auto
+        options:
+          - auto
+          - '123'
+          - '13'
 
 permissions:
   contents: write
-  actions: read
+  actions: write
 
 env:
   TZ: Asia/Shanghai
-  RELEASE: ${{ github.event.inputs.release || '25.12.6' }}
-  ASSEMBLE_PACKAGES: ${{ github.event.inputs.packages || 'both' }}
+  RELEASE: ${{ inputs.release || '25.12.6' }}
+  ASSEMBLE_PACKAGES: ${{ inputs.packages || 'both' }}
   PACKAGES_FILE: imagebuilder/packages-2512.txt
   ROOTFS_PARTSIZE: '768'
 
 jobs:
+  decide:
+    runs-on: ubuntu-24.04
+    outputs:
+      need_sdk: ${{ steps.check.outputs.need_sdk }}
+      need_passwall: ${{ steps.check.outputs.need_passwall }}
+      need_fchomo: ${{ steps.check.outputs.need_fchomo }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Decide which earlier actions to run
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PLAN: ${{ inputs.plan || 'auto' }}
+          PACKAGES: ${{ inputs.packages || 'both' }}
+        run: |
+          chmod +x imagebuilder/*.sh
+          want_passwall=false
+          want_fchomo=false
+          case "$PACKAGES" in
+            both) want_passwall=true; want_fchomo=true ;;
+            passwall) want_passwall=true ;;
+            fchomo) want_fchomo=true ;;
+            *)
+              echo "ERROR: packages must be both, passwall, or fchomo"
+              exit 1
+              ;;
+          esac
+
+          passwall_ok=true
+          fchomo_ok=true
+          if [ "$want_passwall" = true ]; then
+            passwall_ok="$(bash imagebuilder/package-fresh.sh check passwall)"
+          fi
+          if [ "$want_fchomo" = true ]; then
+            fchomo_ok="$(bash imagebuilder/package-fresh.sh check fchomo)"
+          fi
+
+          need_sdk=false
+          need_passwall=false
+          need_fchomo=false
+          case "$PLAN" in
+            123)
+              need_sdk=true
+              need_passwall=$want_passwall
+              need_fchomo=$want_fchomo
+              ;;
+            13)
+              need_sdk=true
+              [ "$want_passwall" = true ] && [ "$passwall_ok" != true ] && need_passwall=true
+              [ "$want_fchomo" = true ] && [ "$fchomo_ok" != true ] && need_fchomo=true
+              ;;
+            auto)
+              [ "$want_passwall" = true ] && [ "$passwall_ok" != true ] && need_passwall=true
+              [ "$want_fchomo" = true ] && [ "$fchomo_ok" != true ] && need_fchomo=true
+              ;;
+            *)
+              echo "ERROR: plan must be auto, 123, or 13"
+              exit 1
+              ;;
+          esac
+
+          echo "passwall_ok=$passwall_ok fchomo_ok=$fchomo_ok"
+          echo "need_sdk=$need_sdk need_passwall=$need_passwall need_fchomo=$need_fchomo"
+          {
+            echo "need_sdk=$need_sdk"
+            echo "need_passwall=$need_passwall"
+            echo "need_fchomo=$need_fchomo"
+          } >> "$GITHUB_OUTPUT"
+
+  prepare_sdk:
+    needs: decide
+    if: needs.decide.outputs.need_sdk == 'true'
+    uses: ./.github/workflows/x86_64_sdk_2512.yml
+    with:
+      release: ${{ inputs.release || '25.12.6' }}
+      force_rebuild: ${{ (inputs.plan == '123' || inputs.plan == '13') }}
+
+  build_passwall:
+    needs: [decide, prepare_sdk]
+    if: always() && needs.decide.outputs.need_passwall == 'true' && (needs.prepare_sdk.result == 'success' || needs.prepare_sdk.result == 'skipped')
+    uses: ./.github/workflows/x86_64_passwall_2512.yml
+    with:
+      release: ${{ inputs.release || '25.12.6' }}
+
+  build_fchomo:
+    needs: [decide, prepare_sdk]
+    if: always() && needs.decide.outputs.need_fchomo == 'true' && (needs.prepare_sdk.result == 'success' || needs.prepare_sdk.result == 'skipped')
+    uses: ./.github/workflows/x86_64_fchomo_2512.yml
+    with:
+      release: ${{ inputs.release || '25.12.6' }}
+
   Assemble:
+    needs: [decide, prepare_sdk, build_passwall, build_fchomo]
+    if: >-
+      always() &&
+      needs.decide.result == 'success' &&
+      (needs.prepare_sdk.result == 'success' || needs.prepare_sdk.result == 'skipped') &&
+      (needs.build_passwall.result == 'success' || needs.build_passwall.result == 'skipped') &&
+      (needs.build_fchomo.result == 'success' || needs.build_fchomo.result == 'skipped')
     runs-on: ubuntu-24.04
     steps:
       - name: Checkout
@@ -56,41 +164,35 @@ jobs:
           sudo ln -sf /usr/share/zoneinfo/Asia/Shanghai /etc/localtime
           chmod +x imagebuilder/*.sh
 
-      - name: Download Latest Packages
+      - name: Download Passwall built in this run
+        if: needs.build_passwall.result == 'success'
+        uses: actions/download-artifact@v4
+        with:
+          name: packages-passwall
+          path: dist/passwall
+
+      - name: Download fchomo built in this run
+        if: needs.build_fchomo.result == 'success'
+        uses: actions/download-artifact@v4
+        with:
+          name: packages-fchomo
+          path: dist/fchomo
+
+      - name: Download earlier packages
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          download_latest() {
-            local workflow="$1"
-            local name="$2"
-            local dest="$3"
-            local run_id
-            run_id="$(gh run list --workflow "$workflow" --status success --limit 1 --json databaseId --jq '.[0].databaseId')"
-            if [ -z "$run_id" ] || [ "$run_id" = "null" ]; then
-              echo "ERROR: no successful run for $workflow"
-              exit 1
-            fi
-            echo "Using $name from run $run_id"
-            mkdir -p "$dest"
-            gh run download "$run_id" --name "$name" --dir "$dest"
-          }
-          case "$ASSEMBLE_PACKAGES" in
-            both|passwall)
-              download_latest x86_64_passwall_2512.yml packages-passwall dist/passwall
-              ;;
-          esac
-          case "$ASSEMBLE_PACKAGES" in
-            both|fchomo)
-              download_latest x86_64_fchomo_2512.yml packages-fchomo dist/fchomo
-              ;;
-          esac
-          case "$ASSEMBLE_PACKAGES" in
-            both|passwall|fchomo) ;;
-            *)
-              echo "ERROR: packages must be both, passwall, or fchomo"
-              exit 1
-              ;;
-          esac
+          chmod +x imagebuilder/*.sh
+          if [ "${{ needs.build_passwall.result }}" != "success" ]; then
+            case "$ASSEMBLE_PACKAGES" in
+              both|passwall) bash imagebuilder/package-fresh.sh download passwall dist/passwall ;;
+            esac
+          fi
+          if [ "${{ needs.build_fchomo.result }}" != "success" ]; then
+            case "$ASSEMBLE_PACKAGES" in
+              both|fchomo) bash imagebuilder/package-fresh.sh download fchomo dist/fchomo ;;
+            esac
+          fi
 
       - name: Assemble Firmware
         run: bash imagebuilder/assemble.sh
