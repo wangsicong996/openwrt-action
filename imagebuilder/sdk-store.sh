@@ -53,9 +53,9 @@ publish_sdk() {
     tag="sdk-x86_64-${RELEASE}-${GITHUB_RUN_ID}"
     notes="$stage/SDK.txt"
     cat > "$notes" << EOF
-预先准备好的 OpenWrt ${RELEASE} x86_64 SDK，里面有 host Go。
-内核目录没有放进来，编译软件包时会从官方 SDK 再取一次。
-这个 Release 会一直保留，直到手动删除。
+不要下载。这是 Action 1 的 SDK，不是固件，也不是安装包。
+
+Action 2 编译时会自动取用。刷机请下载标题是 OpenWrt 镜像的那个 Release。
 EOF
     shopt -s nullglob
     local files=("$stage"/sdk.tar.zst "$stage"/sdk.tar.zst.part*)
@@ -64,7 +64,8 @@ EOF
         exit 1
     fi
     gh release create "$tag" "${files[@]}" \
-        --title "SDK ${RELEASE} x86_64 ${GITHUB_RUN_ID}" \
+        --title "【SDK，不要下载】OpenWrt ${RELEASE} x86_64" \
+        --latest=false \
         --notes-file "$notes"
     echo "Published SDK release $tag"
 }
