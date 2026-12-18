@@ -84,18 +84,16 @@ if [ "$cmd" = "download" ]; then
 fi
 
 if [ -z "$tag" ]; then
+    echo "${kind}: 没有永久安装包，算缺失" >&2
     echo false
     exit 0
 fi
 
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
-if ! gh release download "$tag" -p source.txt -D "$tmp" --clobber >/dev/null; then
-    echo false
-    exit 0
-fi
-if [ ! -f "$tmp/source.txt" ]; then
-    echo false
+if ! gh release download "$tag" -p source.txt -D "$tmp" --clobber >/dev/null || [ ! -f "$tmp/source.txt" ]; then
+    echo "${kind}: Release ${tag} 里没有提交记录。安装包还在，不算缺失；openwrt-action 的修改也不算 ${kind} 有修改。" >&2
+    echo true
     exit 0
 fi
 
@@ -105,19 +103,28 @@ case "$kind" in
         ref_a="${PASSWALL_PACKAGES_REF:-main}"
         url_b="${PASSWALL_LUCI_URL:-https://github.com/Openwrt-Passwall/openwrt-passwall.git}"
         ref_b="${PASSWALL_LUCI_REF:-main}"
-        if [ "$(field "$tmp/source.txt" packages_sha)" = "$(remote_sha "$url_a" "$ref_a")" ] \
-            && [ "$(field "$tmp/source.txt" luci_sha)" = "$(remote_sha "$url_b" "$ref_b")" ]; then
+        recorded_packages="$(field "$tmp/source.txt" packages_sha)"
+        recorded_luci="$(field "$tmp/source.txt" luci_sha)"
+        remote_packages="$(remote_sha "$url_a" "$ref_a")"
+        remote_luci="$(remote_sha "$url_b" "$ref_b")"
+        if [ "$recorded_packages" = "$remote_packages" ] && [ "$recorded_luci" = "$remote_luci" ]; then
+            echo "passwall: 仓库提交没变 ${remote_packages} ${remote_luci}" >&2
             echo true
         else
+            echo "passwall: 仓库提交变了。已编译 ${recorded_packages} ${recorded_luci}，现在 ${remote_packages} ${remote_luci}" >&2
             echo false
         fi
         ;;
     fchomo)
         url="${FCHOMO_URL:-https://github.com/wangsicong996/openwrt-fchomo.git}"
         ref="${FCHOMO_REF:-main}"
-        if [ "$(field "$tmp/source.txt" sha)" = "$(remote_sha "$url" "$ref")" ]; then
+        recorded="$(field "$tmp/source.txt" sha)"
+        remote="$(remote_sha "$url" "$ref")"
+        if [ "$recorded" = "$remote" ]; then
+            echo "fchomo: 仓库提交没变 ${remote}" >&2
             echo true
         else
+            echo "fchomo: 仓库提交变了。已编译 ${recorded}，现在 ${remote}" >&2
             echo false
         fi
         ;;
