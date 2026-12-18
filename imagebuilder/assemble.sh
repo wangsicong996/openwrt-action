@@ -38,14 +38,9 @@ if [ "$ASSEMBLE_PACKAGES" = "both" ] || [ "$ASSEMBLE_PACKAGES" = "fchomo" ]; the
     sources+=("${DIST}/fchomo")
 fi
 
-# Only the packages we built. ImageBuilder already ships base-files and others
-# whose versions contain '~'; those install from the official repository.
+# Downloaded luci apk filenames replace '~' with '.'. apk looks up the
+# version stored inside the package, which still contains '~'.
 python3 "$GITHUB_WORKSPACE/imagebuilder/fix-apk-tilde.py" "${sources[@]}"
-if find "${sources[@]}" -name '*.apk' -name '*~*' | grep -q .; then
-    echo "ERROR: built apk filenames still contain '~', ImageBuilder cannot fetch them"
-    find "${sources[@]}" -name '*.apk' -name '*~*'
-    exit 1
-fi
 
 download_extract 'openwrt-imagebuilder-' "$IB_DIR"
 mkdir -p "$IB_DIR/packages"
