@@ -16,7 +16,7 @@ on:
           - passwall
           - fchomo
       plan:
-        description: 'auto：不编译 1。所选的 2 没有永久包，或仓库有新提交，就先编译那个 2，再编译 3。123：1、所选的 2、3 都重新编译。13：重新编译 1；所选的 2 没有永久包或有新提交时也先编译，再编译 3。'
+        description: 'auto：1. 默认不编译 1。2. 选 passwall：编译 passwall 和 3；Action 2 有修改，或安装包缺失，就重新编译。3. 选 fchomo：编译 fchomo 和 3；Action 2 有修改或缺失就重新编译。4. 选 both（passwall + fchomo）：同上，只重编有修改或缺失的那个。123：1、所选的 2、3 都重新编译。13：重新编译 1；所选的 2 有修改或缺失时也先编译，再编译 3。'
         type: choice
         default: auto
         options:
