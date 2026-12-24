@@ -74,17 +74,48 @@ text = path.read_text()
 repls = [
     ("E('span', { 'style': 'color:#4da3ff' }, _('客户端状态(mihomo是否启动)'))", "_('客户端状态(mihomo是否启动)')"),
     ("_('客户端状态(mihomo是否启动)⭐')", "_('客户端状态(mihomo是否启动)')"),
+    ("_('Client status')", "_('客户端状态(mihomo是否启动)')"),
     ("E('span', { 'style': 'color:#4da3ff' }, _('面板版本(切换节点用)'))", "_('面板版本(切换节点用)')"),
     ("_('面板版本(切换节点用)⭐')", "_('面板版本(切换节点用)')"),
+    ("_('Dashboard version')", "_('面板版本(切换节点用)')"),
     ("E('span', { 'style': 'color:#4da3ff' }, _('运行规则(全局or规则)'))", "_('运行规则(全局or规则)')"),
     ("_('运行规则(全局or规则)⭐')", "_('运行规则(全局or规则)')"),
+    ("_('Operation mode')", "_('运行规则(全局or规则)')"),
     ("E('span', { 'style': 'color:#4da3ff' }, _('api令牌(必须填写)'))", "_('api令牌(必须填写)')"),
     ("_('api令牌(必须填写)⭐')", "_('api令牌(必须填写)')"),
+    ("_('API secret')", "_('api令牌(必须填写)')"),
 ]
 for old, new in repls:
     text = text.replace(old, new)
 if "⭐" in text or "color:#4da3ff" in text:
     raise SystemExit("dashboard labels still contain a star or a blue span")
+if "_('客户端状态(mihomo是否启动)')" not in text:
+    raise SystemExit("client status label was not restored")
+# Tab titles stay unchanged. Only in-page option titles are rewritten.
+# If the cloned view does not already force the label, add the same
+# fallback used by the local source. LuCI skips a title that is not a string.
+if "widget.cbid.fchomo.%s._client_status" not in text:
+    needle = "\t\tso = ss.option(form.DummyValue, '_client_status', _('客户端状态(mihomo是否启动)'));\n\t\tso.cfgvalue = function() { return hm.renderStatus('_client_bar', CisRunning ? { ...CclashAPI, dashboard_repo: dashboard_repo } : false, 'mihomo-c') }\n"
+    insert = needle + """\t\tso.render = function(option_index, section_id, in_table) {
+\t\t\treturn Promise.resolve(form.DummyValue.prototype.render.call(this, option_index, section_id, in_table)).then((node) => {
+\t\t\t\tif (in_table || (node.firstElementChild && node.firstElementChild.classList.contains('cbi-value-title')))
+\t\t\t\t\treturn node;
+
+\t\t\t\tconst field = E('div', { 'class': 'cbi-value-field' });
+\t\t\t\twhile (node.firstChild)
+\t\t\t\t\tfield.appendChild(node.firstChild);
+\t\t\t\tnode.appendChild(E('label', {
+\t\t\t\t\t'class': 'cbi-value-title',
+\t\t\t\t\t'for': 'widget.cbid.fchomo.%s._client_status'.format(section_id)
+\t\t\t\t}, _('客户端状态(mihomo是否启动)')));
+\t\t\t\tnode.appendChild(field);
+\t\t\t\treturn node;
+\t\t\t});
+\t\t};
+"""
+    if needle not in text:
+        raise SystemExit("client status option block not found")
+    text = text.replace(needle, insert, 1)
 path.write_text(text)
 PY
 
