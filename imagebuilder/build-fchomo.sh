@@ -42,9 +42,55 @@ if [ ! -s "$FCHOMO_ETC/resources/zephyruso_zashboard.tgz" ]; then
 	exit 1
 fi
 
-# 25.12.7 busybox tar stops before index.html in this archive. The init
-# script calls tar, so the image must provide GNU tar, and a partial
-# dashboard directory must not be served.
+# Keep an already extracted dashboard in the package. If the router tar
+# cannot unpack the archive, the init script copies these files instead.
+DASH_TMP="$WORK/zashboard-ui"
+UI_DIR="$SDK_DIR/package/openwrt-fchomo/luci-app-fchomo/root/usr/share/fchomo/ui"
+rm -rf "$DASH_TMP" "$UI_DIR"
+mkdir -p "$DASH_TMP" "$UI_DIR"
+tar -C "$DASH_TMP" -xzf "$FCHOMO_ETC/resources/zephyruso_zashboard.tgz"
+dash_src=""
+for dashdir in "$DASH_TMP/"*-gh-pages; do
+	if [ -f "$dashdir/index.html" ]; then
+		dash_src="$dashdir"
+		break
+	fi
+done
+if [ -z "$dash_src" ]; then
+	echo "ERROR: zashboard archive did not contain index.html"
+	find "$DASH_TMP" -maxdepth 2 -type f | head -40 || true
+	exit 1
+fi
+cp -a "$dash_src/." "$UI_DIR/"
+rm -rf "$DASH_TMP"
+test -f "$UI_DIR/index.html"
+
+# LuCI only draws an option title when it is a plain string. The blue
+# span titles never appeared, and the star titles are not wanted.
+python3 - << 'PY'
+from pathlib import Path
+path = Path("package/openwrt-fchomo/luci-app-fchomo/htdocs/luci-static/resources/view/fchomo/global.js")
+text = path.read_text()
+repls = [
+    ("E('span', { 'style': 'color:#4da3ff' }, _('客户端状态(mihomo是否启动)'))", "_('客户端状态(mihomo是否启动)')"),
+    ("_('客户端状态(mihomo是否启动)⭐')", "_('客户端状态(mihomo是否启动)')"),
+    ("E('span', { 'style': 'color:#4da3ff' }, _('面板版本(切换节点用)'))", "_('面板版本(切换节点用)')"),
+    ("_('面板版本(切换节点用)⭐')", "_('面板版本(切换节点用)')"),
+    ("E('span', { 'style': 'color:#4da3ff' }, _('运行规则(全局or规则)'))", "_('运行规则(全局or规则)')"),
+    ("_('运行规则(全局or规则)⭐')", "_('运行规则(全局or规则)')"),
+    ("E('span', { 'style': 'color:#4da3ff' }, _('api令牌(必须填写)'))", "_('api令牌(必须填写)')"),
+    ("_('api令牌(必须填写)⭐')", "_('api令牌(必须填写)')"),
+]
+for old, new in repls:
+    text = text.replace(old, new)
+if "⭐" in text or "color:#4da3ff" in text:
+    raise SystemExit("dashboard labels still contain a star or a blue span")
+path.write_text(text)
+PY
+
+# Prefer GNU tar, and if the archive still does not yield index.html,
+# copy the dashboard files shipped in the package. A dashboard failure
+# must not stop mihomo.
 python3 - << 'PY'
 from pathlib import Path
 path = Path("package/openwrt-fchomo/luci-app-fchomo/root/etc/init.d/fchomo")
@@ -54,27 +100,48 @@ old = """\t\tif [ -n \"$dashboard_repo\" -a ! -d \"$RUN_DIR/ui\" ]; then
 \t\t\tmv \"$RUN_DIR/\"*-gh-pages/ \"$RUN_DIR/ui/\"
 \t\tfi
 """
-new = """\t\tif [ -n \"$dashboard_repo\" -a ! -d \"$RUN_DIR/ui\" ]; then
+new = """\t\tif [ -n \"$dashboard_repo\" ]; then
 \t\t\tpack=\"$HM_DIR/resources/$(echo \"$dashboard_repo\" | sed 's|\\W|_|g').tgz\"
-\t\t\trm -rf \"$RUN_DIR/\"*-gh-pages
-\t\t\tif ! tar -xzf \"$pack\" -C \"$RUN_DIR/\"; then
-\t\t\t\tlog \"Error: failed to unpack dashboard $pack\"
-\t\t\t\treturn 1
-\t\t\tfi
-\t\t\tmv \"$RUN_DIR/\"*-gh-pages/ \"$RUN_DIR/ui/\" || {
-\t\t\t\tlog \"Error: dashboard archive has no gh-pages directory\"
-\t\t\t\treturn 1
-\t\t\t}
 \t\t\tif [ ! -f \"$RUN_DIR/ui/index.html\" ]; then
-\t\t\t\tlog \"Error: dashboard index.html missing after unpack\"
 \t\t\t\trm -rf \"$RUN_DIR/ui\"
-\t\t\t\treturn 1
+\t\t\t\tfor dashdir in \"$RUN_DIR/\"*-gh-pages; do
+\t\t\t\t\t[ -d \"$dashdir\" ] && rm -rf \"$dashdir\"
+\t\t\t\tdone
+\t\t\t\ttar_bin=\"tar\"
+\t\t\t\t[ -x /usr/bin/tar ] && tar_bin=\"/usr/bin/tar\"
+\t\t\t\tif [ -s \"$pack\" ]; then
+\t\t\t\t\tif ! \"$tar_bin\" -xzf \"$pack\" -C \"$RUN_DIR/\" >>\"$LOG_PATH\" 2>&1; then
+\t\t\t\t\t\tlog \"Error: $tar_bin failed to unpack dashboard $pack\"
+\t\t\t\t\t\tif [ \"$tar_bin\" != \"tar\" ]; then
+\t\t\t\t\t\t\ttar -xzf \"$pack\" -C \"$RUN_DIR/\" >>\"$LOG_PATH\" 2>&1 || \\
+\t\t\t\t\t\t\t\tlog \"Error: tar failed to unpack dashboard $pack\"
+\t\t\t\t\t\tfi
+\t\t\t\t\tfi
+\t\t\t\t\tfor dashdir in \"$RUN_DIR/\"*-gh-pages; do
+\t\t\t\t\t\tif [ -d \"$dashdir\" ]; then
+\t\t\t\t\t\t\tmv \"$dashdir\" \"$RUN_DIR/ui\"
+\t\t\t\t\t\t\tbreak
+\t\t\t\t\t\tfi
+\t\t\t\t\tdone
+\t\t\t\tfi
+\t\t\t\tif [ ! -f \"$RUN_DIR/ui/index.html\" ] && [ -f \"$SDL_DIR/ui/index.html\" ]; then
+\t\t\t\t\trm -rf \"$RUN_DIR/ui\"
+\t\t\t\t\tmkdir -p \"$RUN_DIR/ui\"
+\t\t\t\t\tcp -a \"$SDL_DIR/ui/.\" \"$RUN_DIR/ui/\"
+\t\t\t\t\tlog \"Dashboard restored from package files.\"
+\t\t\t\tfi
+\t\t\t\tif [ ! -f \"$RUN_DIR/ui/index.html\" ]; then
+\t\t\t\t\tlog \"Error: dashboard index.html missing after unpack\"
+\t\t\t\tfi
 \t\t\tfi
 \t\tfi
 """
-if old not in text:
+if "Dashboard restored from package files." in text:
+    pass
+elif old not in text:
     raise SystemExit("dashboard unpack block not found in fchomo init script")
-path.write_text(text.replace(old, new, 1))
+else:
+    path.write_text(text.replace(old, new, 1))
 PY
 
 cp "$GITHUB_WORKSPACE/imagebuilder/sdk-fchomo.config" .config
