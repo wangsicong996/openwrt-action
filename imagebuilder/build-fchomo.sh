@@ -43,7 +43,7 @@ if [ ! -s "$FCHOMO_ETC/resources/zephyruso_zashboard.tgz" ]; then
 fi
 
 # Keep an already extracted dashboard in the package. If the router tar
-# cannot unpack the archive, the init script copies these files instead.
+# cannot unpack the archive, mihomo serves these files instead.
 DASH_TMP="$WORK/zashboard-ui"
 UI_DIR="$SDK_DIR/package/openwrt-fchomo/luci-app-fchomo/root/usr/share/fchomo/ui"
 rm -rf "$DASH_TMP" "$UI_DIR"
@@ -119,60 +119,107 @@ if "widget.cbid.fchomo.%s._client_status" not in text:
 path.write_text(text)
 PY
 
-# Prefer GNU tar, and if the archive still does not yield index.html,
-# copy the dashboard files shipped in the package. A dashboard failure
-# must not stop mihomo.
+# Unpack the dashboard before the client config is generated. A partial
+# archive is discarded. If index.html is still missing, generate_client.uc
+# points external-ui at the files shipped in the package. A dashboard
+# failure must not stop mihomo.
 python3 - << 'PY'
 from pathlib import Path
+
 path = Path("package/openwrt-fchomo/luci-app-fchomo/root/etc/init.d/fchomo")
 text = path.read_text()
-old = """\t\tif [ -n \"$dashboard_repo\" -a ! -d \"$RUN_DIR/ui\" ]; then
-\t\t\ttar -xzf \"$HM_DIR/resources/$(echo \"$dashboard_repo\" | sed 's|\\W|_|g').tgz\" -C \"$RUN_DIR/\"
-\t\t\tmv \"$RUN_DIR/\"*-gh-pages/ \"$RUN_DIR/ui/\"
-\t\tfi
-"""
-new = """\t\tif [ -n \"$dashboard_repo\" ]; then
-\t\t\tpack=\"$HM_DIR/resources/$(echo \"$dashboard_repo\" | sed 's|\\W|_|g').tgz\"
-\t\t\tif [ ! -f \"$RUN_DIR/ui/index.html\" ]; then
-\t\t\t\trm -rf \"$RUN_DIR/ui\"
-\t\t\t\tfor dashdir in \"$RUN_DIR/\"*-gh-pages; do
-\t\t\t\t\t[ -d \"$dashdir\" ] && rm -rf \"$dashdir\"
+deploy = """\t\t# Deploy Clash API Dashboard before the config is generated, so
+\t\t# external-ui can point at a directory that already has index.html.
+\t\tlocal dashboard_repo
+\t\tconfig_get dashboard_repo "api" "dashboard_repo" ""
+
+\t\tif [ -n "$dashboard_repo" ]; then
+\t\t\tpack="$HM_DIR/resources/$(echo "$dashboard_repo" | sed 's|\\W|_|g').tgz"
+\t\t\tif [ ! -f "$RUN_DIR/ui/index.html" ]; then
+\t\t\t\trm -rf "$RUN_DIR/ui" "$RUN_DIR/ui-unpack"
+\t\t\t\tfor dashdir in "$RUN_DIR/"*-gh-pages; do
+\t\t\t\t\t[ -d "$dashdir" ] && rm -rf "$dashdir"
 \t\t\t\tdone
-\t\t\t\ttar_bin=\"tar\"
-\t\t\t\t[ -x /usr/bin/tar ] && tar_bin=\"/usr/bin/tar\"
-\t\t\t\tif [ -s \"$pack\" ]; then
-\t\t\t\t\tif ! \"$tar_bin\" -xzf \"$pack\" -C \"$RUN_DIR/\" >>\"$LOG_PATH\" 2>&1; then
-\t\t\t\t\t\tlog \"Error: $tar_bin failed to unpack dashboard $pack\"
-\t\t\t\t\t\tif [ \"$tar_bin\" != \"tar\" ]; then
-\t\t\t\t\t\t\ttar -xzf \"$pack\" -C \"$RUN_DIR/\" >>\"$LOG_PATH\" 2>&1 || \\
-\t\t\t\t\t\t\t\tlog \"Error: tar failed to unpack dashboard $pack\"
-\t\t\t\t\t\tfi
+\t\t\t\ttar_bin="tar"
+\t\t\t\t[ -x /usr/bin/tar ] && tar_bin="/usr/bin/tar"
+\t\t\t\tif [ -s "$pack" ]; then
+\t\t\t\t\tmkdir -p "$RUN_DIR/ui-unpack"
+\t\t\t\t\tif "$tar_bin" -xzf "$pack" -C "$RUN_DIR/ui-unpack" >>"$LOG_PATH" 2>&1; then
+\t\t\t\t\t\tfor dashdir in "$RUN_DIR/ui-unpack/"*-gh-pages; do
+\t\t\t\t\t\t\tif [ -f "$dashdir/index.html" ]; then
+\t\t\t\t\t\t\t\tmv "$dashdir" "$RUN_DIR/ui"
+\t\t\t\t\t\t\t\tbreak
+\t\t\t\t\t\t\tfi
+\t\t\t\t\t\tdone
+\t\t\t\t\telse
+\t\t\t\t\t\tlog "Error: $tar_bin failed to unpack dashboard $pack"
 \t\t\t\t\tfi
-\t\t\t\t\tfor dashdir in \"$RUN_DIR/\"*-gh-pages; do
-\t\t\t\t\t\tif [ -d \"$dashdir\" ]; then
-\t\t\t\t\t\t\tmv \"$dashdir\" \"$RUN_DIR/ui\"
-\t\t\t\t\t\t\tbreak
-\t\t\t\t\t\tfi
-\t\t\t\t\tdone
+\t\t\t\t\trm -rf "$RUN_DIR/ui-unpack"
 \t\t\t\tfi
-\t\t\t\tif [ ! -f \"$RUN_DIR/ui/index.html\" ] && [ -f \"$SDL_DIR/ui/index.html\" ]; then
-\t\t\t\t\trm -rf \"$RUN_DIR/ui\"
-\t\t\t\t\tmkdir -p \"$RUN_DIR/ui\"
-\t\t\t\t\tcp -a \"$SDL_DIR/ui/.\" \"$RUN_DIR/ui/\"
-\t\t\t\t\tlog \"Dashboard restored from package files.\"
-\t\t\t\tfi
-\t\t\t\tif [ ! -f \"$RUN_DIR/ui/index.html\" ]; then
-\t\t\t\t\tlog \"Error: dashboard index.html missing after unpack\"
+\t\t\t\t# A partial archive must not be published. The package already
+\t\t\t\t# contains the extracted dashboard on the root disk.
+\t\t\t\tif [ ! -f "$RUN_DIR/ui/index.html" ]; then
+\t\t\t\t\tlog "Error: dashboard index.html missing after unpack"
+\t\t\t\t\trm -rf "$RUN_DIR/ui"
 \t\t\t\tfi
 \t\t\tfi
 \t\tfi
+
 """
-if "Dashboard restored from package files." in text:
-    pass
-elif old not in text:
+start = text.find("\t\t# Deploy Clash API Dashboard")
+if start < 0:
     raise SystemExit("dashboard unpack block not found in fchomo init script")
-else:
-    path.write_text(text.replace(old, new, 1))
+ends = []
+for marker in (
+    "\t\t# Generate/Validate client config\n",
+    "\t\t# Generate runtime ruleset\n",
+):
+    pos = text.find(marker, start + 1)
+    if pos > start:
+        ends.append(pos)
+if not ends:
+    raise SystemExit("dashboard unpack block end not found in fchomo init script")
+text = text[:start] + text[min(ends):]
+marker = "\t\t# Generate/Validate client config\n"
+pos = text.find(marker)
+if pos < 0:
+    raise SystemExit("client config generation block not found in fchomo init script")
+text = text[:pos] + deploy + text[pos:]
+text = text.replace(
+    '\t# Remove Clash API Dashboard\n\trm -rf "$RUN_DIR/ui"\n',
+    '\t# Remove Clash API Dashboard\n\trm -rf "$RUN_DIR/ui" "$RUN_DIR/ui-unpack"\n',
+    1,
+)
+if "ui-unpack" not in text or text.find("# Deploy Clash API Dashboard") > text.find("# Generate/Validate client config"):
+    raise SystemExit("dashboard unpack was not moved ahead of client config generation")
+path.write_text(text)
+
+client = Path("package/openwrt-fchomo/luci-app-fchomo/root/usr/share/fchomo/generate_client.uc")
+client_text = client.read_text()
+client_text = client_text.replace(
+    "import { readfile, writefile } from 'fs';",
+    "import { readfile, writefile, stat } from 'fs';",
+    1,
+)
+client_text = client_text.replace(
+    "HM_DIR, RUN_DIR, PRESET_OUTBOUND, RULES_LOGICAL_TYPE",
+    "HM_DIR, RUN_DIR, SDL_DIR, PRESET_OUTBOUND, RULES_LOGICAL_TYPE",
+    1,
+)
+old_ui = 'config["external-ui"] = RUN_DIR + \'/ui\';'
+new_ui = """let dashboard_ui = RUN_DIR + '/ui';
+if (stat(dashboard_ui + '/index.html') == null && stat(SDL_DIR + '/ui/index.html') != null)
+	dashboard_ui = SDL_DIR + '/ui';
+config["external-ui"] = dashboard_ui;"""
+if old_ui in client_text:
+    client_text = client_text.replace(old_ui, new_ui, 1)
+elif "dashboard_ui = SDL_DIR + '/ui'" not in client_text:
+    raise SystemExit("external-ui assignment not found")
+if "import { readfile, writefile, stat } from 'fs';" not in client_text:
+    raise SystemExit("generate_client.uc did not import stat")
+if "SDL_DIR" not in client_text.split("from 'fchomo';", 1)[0]:
+    raise SystemExit("generate_client.uc did not import SDL_DIR")
+client.write_text(client_text)
 PY
 
 cp "$GITHUB_WORKSPACE/imagebuilder/sdk-fchomo.config" .config
@@ -209,6 +256,11 @@ if [ "$found" != "1" ]; then
 fi
 require_pkg "$OUT" mihomo
 require_pkg "$OUT" luci-app-fchomo
+if [ "$(find build_dir -path '*luci-app-fchomo*/usr/share/fchomo/ui/index.html' | wc -l)" -eq 0 ]; then
+	echo "ERROR: built luci-app-fchomo does not contain the prebuilt dashboard"
+	find build_dir -path '*luci-app-fchomo*' -name 'index.html' | head -20 || true
+	exit 1
+fi
 sha="$(git -C package/openwrt-fchomo rev-parse HEAD)"
 printf 'sha=%s\n' "$sha" > "$OUT/source.txt"
 echo "fchomo packages:"
