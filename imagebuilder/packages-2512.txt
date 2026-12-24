@@ -12,6 +12,8 @@ privoxy
 bash
 curl
 wget-ssl
+# GNU tar. 25.12.7 自带的 tar 解压面板包时会在 index.html 之前停下。
+tar
 ip-full
 dnsmasq-full
 -dnsmasq
