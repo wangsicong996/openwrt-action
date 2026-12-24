@@ -6,7 +6,7 @@ on:
       release:
         description: '官方 25.12.x 版本号，必须和 Prepare SDK 相同'
         type: string
-        default: '25.12.6'
+        default: '25.12.7'
       fchomo_url:
         description: 'fchomo 仓库。默认是改过界面名称的仓库'
         type: string
@@ -19,7 +19,7 @@ on:
     inputs:
       release:
         type: string
-        default: '25.12.6'
+        default: '25.12.7'
       fchomo_url:
         type: string
         default: 'https://github.com/wangsicong996/openwrt-fchomo.git'
@@ -33,7 +33,7 @@ permissions:
 
 env:
   TZ: Asia/Shanghai
-  RELEASE: ${{ inputs.release || '25.12.6' }}
+  RELEASE: ${{ inputs.release || '25.12.7' }}
   FCHOMO_URL: ${{ inputs.fchomo_url || 'https://github.com/wangsicong996/openwrt-fchomo.git' }}
   FCHOMO_REF: ${{ inputs.fchomo_ref || 'main' }}
 

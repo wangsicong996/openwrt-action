@@ -6,7 +6,7 @@ on:
       release:
         description: '官方 25.12.x 版本号'
         type: string
-        default: '25.12.6'
+        default: '25.12.7'
       force_rebuild:
         description: '忽略已有缓存，重新准备 SDK 和 Go'
         type: boolean
@@ -15,7 +15,7 @@ on:
     inputs:
       release:
         type: string
-        default: '25.12.6'
+        default: '25.12.7'
       force_rebuild:
         type: boolean
         default: false
@@ -26,7 +26,7 @@ permissions:
 
 env:
   TZ: Asia/Shanghai
-  RELEASE: ${{ inputs.release || '25.12.6' }}
+  RELEASE: ${{ inputs.release || '25.12.7' }}
 
 jobs:
   Prepare:

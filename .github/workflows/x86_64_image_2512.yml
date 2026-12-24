@@ -6,7 +6,7 @@ on:
       release:
         description: '官方 25.12.x 版本号，必须和 Prepare SDK 相同'
         type: string
-        default: '25.12.6'
+        default: '25.12.7'
       packages:
         description: '打进镜像的软件包。只选其中一个时，只用那个 Action 2。'
         type: choice
@@ -30,7 +30,7 @@ permissions:
 
 env:
   TZ: Asia/Shanghai
-  RELEASE: ${{ inputs.release || '25.12.6' }}
+  RELEASE: ${{ inputs.release || '25.12.7' }}
   ASSEMBLE_PACKAGES: ${{ inputs.packages || 'both' }}
   PACKAGES_FILE: imagebuilder/packages-2512.txt
   ROOTFS_PARTSIZE: '768'
@@ -112,7 +112,7 @@ jobs:
     if: needs.decide.outputs.need_sdk == 'true'
     uses: ./.github/workflows/x86_64_sdk_2512.yml
     with:
-      release: ${{ inputs.release || '25.12.6' }}
+      release: ${{ inputs.release || '25.12.7' }}
       force_rebuild: ${{ (inputs.plan == '123' || inputs.plan == '13') }}
 
   build_passwall:
@@ -120,14 +120,14 @@ jobs:
     if: always() && needs.decide.outputs.need_passwall == 'true' && (needs.prepare_sdk.result == 'success' || needs.prepare_sdk.result == 'skipped')
     uses: ./.github/workflows/x86_64_passwall_2512.yml
     with:
-      release: ${{ inputs.release || '25.12.6' }}
+      release: ${{ inputs.release || '25.12.7' }}
 
   build_fchomo:
     needs: [decide, prepare_sdk]
     if: always() && needs.decide.outputs.need_fchomo == 'true' && (needs.prepare_sdk.result == 'success' || needs.prepare_sdk.result == 'skipped')
     uses: ./.github/workflows/x86_64_fchomo_2512.yml
     with:
-      release: ${{ inputs.release || '25.12.6' }}
+      release: ${{ inputs.release || '25.12.7' }}
 
   Assemble:
     needs: [decide, prepare_sdk, build_passwall, build_fchomo]

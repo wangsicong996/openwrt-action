@@ -60,7 +60,7 @@ ttyd
 luci-app-samba4
 luci-i18n-samba4-zh-cn
 samba4-server
-# 25.12.6 的官方软件源没有 collectd，luci-app-statistics 装不上。
+# luci-app-statistics 仍不装。25.12.7 的软件源里已经有 collectd。
 haproxy
 unzip
 # From SDK (Openwrt-Passwall). ImageBuilder pulls them from ./packages/

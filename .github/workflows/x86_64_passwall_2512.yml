@@ -6,7 +6,7 @@ on:
       release:
         description: '官方 25.12.x 版本号，必须和 Prepare SDK 相同'
         type: string
-        default: '25.12.6'
+        default: '25.12.7'
       passwall_packages_url:
         description: 'Passwall 核心仓库。改成你自己的 fork 后再反复跑这个 Action'
         type: string
@@ -27,7 +27,7 @@ on:
     inputs:
       release:
         type: string
-        default: '25.12.6'
+        default: '25.12.7'
       passwall_packages_url:
         type: string
         default: 'https://github.com/Openwrt-Passwall/openwrt-passwall-packages.git'
@@ -47,7 +47,7 @@ permissions:
 
 env:
   TZ: Asia/Shanghai
-  RELEASE: ${{ inputs.release || '25.12.6' }}
+  RELEASE: ${{ inputs.release || '25.12.7' }}
   PASSWALL_PACKAGES_URL: ${{ inputs.passwall_packages_url || 'https://github.com/Openwrt-Passwall/openwrt-passwall-packages.git' }}
   PASSWALL_PACKAGES_REF: ${{ inputs.passwall_packages_ref || 'main' }}
   PASSWALL_LUCI_URL: ${{ inputs.passwall_luci_url || 'https://github.com/Openwrt-Passwall/openwrt-passwall.git' }}

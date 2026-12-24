@@ -1,7 +1,7 @@
 # Shared paths and download helpers for the 25.12 x86_64 SDK scripts.
 
 init_paths() {
-    : "${RELEASE:?RELEASE is required, e.g. 25.12.6}"
+    : "${RELEASE:?RELEASE is required, e.g. 25.12.7}"
     : "${GITHUB_WORKSPACE:?GITHUB_WORKSPACE is required}"
     TARGET="${TARGET:-x86}"
     SUBTARGET="${SUBTARGET:-64}"
