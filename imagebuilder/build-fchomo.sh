@@ -42,28 +42,70 @@ if [ ! -s "$FCHOMO_ETC/resources/zephyruso_zashboard.tgz" ]; then
 	exit 1
 fi
 
-# Keep an already extracted dashboard in the package. If the router tar
-# cannot unpack the archive, mihomo serves these files instead.
-DASH_TMP="$WORK/zashboard-ui"
-UI_DIR="$SDK_DIR/package/openwrt-fchomo/luci-app-fchomo/root/usr/share/fchomo/ui"
-rm -rf "$DASH_TMP" "$UI_DIR"
-mkdir -p "$DASH_TMP" "$UI_DIR"
-tar -C "$DASH_TMP" -xzf "$FCHOMO_ETC/resources/zephyruso_zashboard.tgz"
-dash_src=""
-for dashdir in "$DASH_TMP/"*-gh-pages; do
-	if [ -f "$dashdir/index.html" ]; then
-		dash_src="$dashdir"
-		break
+# The LuCI dashboard list is zashboard, metacubexd, yacd-meta and razord-meta.
+# Ship every one of them, already extracted, so a panel can be opened even
+# when the router tar stops before index.html.
+UI_ROOT="$SDK_DIR/package/openwrt-fchomo/luci-app-fchomo/root/usr/share/fchomo/ui"
+DASH_STORE="$SDK_DIR/package/openwrt-fchomo/luci-app-fchomo/root/usr/share/fchomo/dash"
+rm -rf "$UI_ROOT" "$DASH_STORE"
+mkdir -p "$UI_ROOT" "$DASH_STORE" "$FCHOMO_ETC/resources"
+for repo in zephyruso/zashboard metacubex/metacubexd metacubex/yacd-meta metacubex/razord-meta; do
+	id="$(echo -n "$repo" | sed 's|\W|_|g' | tr 'A-Z' 'a-z')"
+	pack="$FCHOMO_ETC/resources/$id.tgz"
+	echo "Downloading dashboard $repo"
+	curl -fL --retry 5 -o "$WORK/$id.tgz" "https://codeload.github.com/$repo/tar.gz/refs/heads/gh-pages"
+	tar -tzf "$WORK/$id.tgz" >/dev/null
+	cp "$WORK/$id.tgz" "$pack"
+	cp "$WORK/$id.tgz" "$DASH_STORE/$id.tgz"
+	rm -f "$WORK/$id.tgz"
+
+	dash_tmp="$WORK/dash-$id"
+	rm -rf "$dash_tmp"
+	mkdir -p "$dash_tmp" "$UI_ROOT/$id"
+	tar -C "$dash_tmp" -xzf "$pack"
+	dash_src=""
+	if [ -f "$dash_tmp/index.html" ]; then
+		dash_src="$dash_tmp"
+	else
+		for dashdir in "$dash_tmp/"*; do
+			if [ -f "$dashdir/index.html" ]; then
+				dash_src="$dashdir"
+				break
+			fi
+		done
 	fi
+	if [ -z "$dash_src" ]; then
+		echo "ERROR: $repo archive did not contain index.html"
+		find "$dash_tmp" -maxdepth 2 -type f | head -40 || true
+		exit 1
+	fi
+	cp -a "$dash_src/." "$UI_ROOT/$id/"
+	rm -rf "$dash_tmp"
+	test -f "$UI_ROOT/$id/index.html"
+
+	dash_ver="$(curl -fsSL --retry 3 "https://api.github.com/repos/$repo/releases/latest" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("tag_name") or "")' || true)"
+	if [ -z "$dash_ver" ]; then
+		dash_ver="$(date -u '+%Y%m%d%H%M')"
+	fi
+	printf '%s %s %s\n' "$id" "$repo" "$dash_ver" >> "$WORK/dashboard-versions.txt"
 done
-if [ -z "$dash_src" ]; then
-	echo "ERROR: zashboard archive did not contain index.html"
-	find "$DASH_TMP" -maxdepth 2 -type f | head -40 || true
-	exit 1
-fi
-cp -a "$dash_src/." "$UI_DIR/"
-rm -rf "$DASH_TMP"
-test -f "$UI_DIR/index.html"
+cp -a "$UI_ROOT/zephyruso_zashboard/." "$UI_ROOT/"
+test -f "$UI_ROOT/index.html"
+python3 - "$FCHOMO_ETC/resources.json" "$WORK/dashboard-versions.txt" << 'PY'
+import json
+import sys
+from pathlib import Path
+
+resources_path = Path(sys.argv[1])
+versions_path = Path(sys.argv[2])
+resources = json.loads(resources_path.read_text()) if resources_path.exists() else {}
+dashboard = resources.setdefault("dashboard", {})
+for line in versions_path.read_text().splitlines():
+    dash_id, repo, version = line.split(" ", 2)
+    dashboard[dash_id] = {"repo": repo, "version": version}
+resources_path.write_text(json.dumps(resources, indent=2) + "\n")
+PY
+rm -f "$WORK/dashboard-versions.txt"
 
 # LuCI only draws an option title when it is a plain string. The blue
 # span titles never appeared, and the star titles are not wanted.
@@ -130,27 +172,36 @@ path = Path("package/openwrt-fchomo/luci-app-fchomo/root/etc/init.d/fchomo")
 text = path.read_text()
 deploy = """\t\t# Deploy Clash API Dashboard before the config is generated, so
 \t\t# external-ui can point at a directory that already has index.html.
-\t\tlocal dashboard_repo
-\t\tconfig_get dashboard_repo "api" "dashboard_repo" ""
+\t\tlocal dashboard_repo dash_id
+\t\tconfig_get dashboard_repo "api" "dashboard_repo" "zephyruso/zashboard"
+\t\tdash_id="$(echo "$dashboard_repo" | sed 's|\\W|_|g')"
+
+\t\tfor bundled in zephyruso_zashboard metacubex_metacubexd metacubex_yacd_meta metacubex_razord_meta; do
+\t\t\tif [ ! -s "$HM_DIR/resources/$bundled.tgz" ] && [ -s "$SDL_DIR/dash/$bundled.tgz" ]; then
+\t\t\t\tmkdir -p "$HM_DIR/resources"
+\t\t\t\tcp "$SDL_DIR/dash/$bundled.tgz" "$HM_DIR/resources/$bundled.tgz"
+\t\t\tfi
+\t\tdone
 
 \t\tif [ -n "$dashboard_repo" ]; then
-\t\t\tpack="$HM_DIR/resources/$(echo "$dashboard_repo" | sed 's|\\W|_|g').tgz"
-\t\t\tif [ ! -f "$RUN_DIR/ui/index.html" ]; then
-\t\t\t\trm -rf "$RUN_DIR/ui" "$RUN_DIR/ui-unpack"
-\t\t\t\tfor dashdir in "$RUN_DIR/"*-gh-pages; do
-\t\t\t\t\t[ -d "$dashdir" ] && rm -rf "$dashdir"
-\t\t\t\tdone
+\t\t\tpack="$HM_DIR/resources/$dash_id.tgz"
+\t\t\tif [ ! -f "$RUN_DIR/ui/index.html" ] || [ "$(cat "$RUN_DIR/ui.repo" 2>/dev/null)" != "$dash_id" ]; then
+\t\t\t\trm -rf "$RUN_DIR/ui" "$RUN_DIR/ui-unpack" "$RUN_DIR/ui.repo"
 \t\t\t\ttar_bin="tar"
 \t\t\t\t[ -x /usr/bin/tar ] && tar_bin="/usr/bin/tar"
 \t\t\t\tif [ -s "$pack" ]; then
 \t\t\t\t\tmkdir -p "$RUN_DIR/ui-unpack"
 \t\t\t\t\tif "$tar_bin" -xzf "$pack" -C "$RUN_DIR/ui-unpack" >>"$LOG_PATH" 2>&1; then
-\t\t\t\t\t\tfor dashdir in "$RUN_DIR/ui-unpack/"*-gh-pages; do
-\t\t\t\t\t\t\tif [ -f "$dashdir/index.html" ]; then
-\t\t\t\t\t\t\t\tmv "$dashdir" "$RUN_DIR/ui"
-\t\t\t\t\t\t\t\tbreak
-\t\t\t\t\t\t\tfi
-\t\t\t\t\t\tdone
+\t\t\t\t\t\tif [ -f "$RUN_DIR/ui-unpack/index.html" ]; then
+\t\t\t\t\t\t\tmv "$RUN_DIR/ui-unpack" "$RUN_DIR/ui"
+\t\t\t\t\t\telse
+\t\t\t\t\t\t\tfor dashdir in "$RUN_DIR/ui-unpack/"*; do
+\t\t\t\t\t\t\t\tif [ -f "$dashdir/index.html" ]; then
+\t\t\t\t\t\t\t\t\tmv "$dashdir" "$RUN_DIR/ui"
+\t\t\t\t\t\t\t\t\tbreak
+\t\t\t\t\t\t\t\tfi
+\t\t\t\t\t\t\tdone
+\t\t\t\t\t\tfi
 \t\t\t\t\telse
 \t\t\t\t\t\tlog "Error: $tar_bin failed to unpack dashboard $pack"
 \t\t\t\t\tfi
@@ -161,6 +212,8 @@ deploy = """\t\t# Deploy Clash API Dashboard before the config is generated, so
 \t\t\t\tif [ ! -f "$RUN_DIR/ui/index.html" ]; then
 \t\t\t\t\tlog "Error: dashboard index.html missing after unpack"
 \t\t\t\t\trm -rf "$RUN_DIR/ui"
+\t\t\t\telse
+\t\t\t\t\techo "$dash_id" > "$RUN_DIR/ui.repo"
 \t\t\t\tfi
 \t\t\tfi
 \t\tfi
@@ -187,7 +240,12 @@ if pos < 0:
 text = text[:pos] + deploy + text[pos:]
 text = text.replace(
     '\t# Remove Clash API Dashboard\n\trm -rf "$RUN_DIR/ui"\n',
+    '\t# Remove Clash API Dashboard\n\trm -rf "$RUN_DIR/ui" "$RUN_DIR/ui-unpack" "$RUN_DIR/ui.repo"\n',
+    1,
+)
+text = text.replace(
     '\t# Remove Clash API Dashboard\n\trm -rf "$RUN_DIR/ui" "$RUN_DIR/ui-unpack"\n',
+    '\t# Remove Clash API Dashboard\n\trm -rf "$RUN_DIR/ui" "$RUN_DIR/ui-unpack" "$RUN_DIR/ui.repo"\n',
     1,
 )
 if "ui-unpack" not in text or text.find("# Deploy Clash API Dashboard") > text.find("# Generate/Validate client config"):
@@ -206,20 +264,63 @@ client_text = client_text.replace(
     "HM_DIR, RUN_DIR, SDL_DIR, PRESET_OUTBOUND, RULES_LOGICAL_TYPE",
     1,
 )
+new_ui = """let dash_repo = uci.get(uciconf, uciapi, 'dashboard_repo') || 'zephyruso/zashboard';
+let dash_id = replace(dash_repo, /[^A-Za-z0-9_]/g, '_');
+let dashboard_ui = RUN_DIR + '/ui';
+if (stat(dashboard_ui + '/index.html') == null) {
+	let packaged_ui = SDL_DIR + '/ui/' + dash_id;
+	if (stat(packaged_ui + '/index.html') != null)
+		dashboard_ui = packaged_ui;
+	else if (stat(SDL_DIR + '/ui/index.html') != null)
+		dashboard_ui = SDL_DIR + '/ui';
+}
+config["external-ui"] = dashboard_ui;"""
 old_ui = 'config["external-ui"] = RUN_DIR + \'/ui\';'
-new_ui = """let dashboard_ui = RUN_DIR + '/ui';
+prev_ui = """let dashboard_ui = RUN_DIR + '/ui';
 if (stat(dashboard_ui + '/index.html') == null && stat(SDL_DIR + '/ui/index.html') != null)
 	dashboard_ui = SDL_DIR + '/ui';
 config["external-ui"] = dashboard_ui;"""
-if old_ui in client_text:
+if "let dash_id = replace(dash_repo" in client_text:
+    pass
+elif old_ui in client_text:
     client_text = client_text.replace(old_ui, new_ui, 1)
-elif "dashboard_ui = SDL_DIR + '/ui'" not in client_text:
+elif prev_ui in client_text:
+    client_text = client_text.replace(prev_ui, new_ui, 1)
+else:
     raise SystemExit("external-ui assignment not found")
+client_text = client_text.replace(
+    'config["external-ui-url"] = `https://codeload.github.com/${uci.get(uciconf, uciapi, \'dashboard_repo\')}/zip/refs/heads/gh-pages`;',
+    'config["external-ui-url"] = `https://codeload.github.com/${dash_repo}/zip/refs/heads/gh-pages`;',
+    1,
+)
 if "import { readfile, writefile, stat } from 'fs';" not in client_text:
     raise SystemExit("generate_client.uc did not import stat")
 if "SDL_DIR" not in client_text.split("from 'fchomo';", 1)[0]:
     raise SystemExit("generate_client.uc did not import SDL_DIR")
 client.write_text(client_text)
+
+rpcd = Path("package/openwrt-fchomo/luci-app-fchomo/root/usr/share/rpcd/ucode/luci.fchomo")
+rpcd_text = rpcd.read_text()
+old_ver = """\t\t\t\tfor (let obj in values(versions))
+\t\t\t\t\tif (obj.repo === req.args?.repo)
+\t\t\t\t\t\treturn { version: obj.version };
+
+\t\t\t\treturn { version: null };"""
+new_ver = """\t\t\t\tif (versions) {
+\t\t\t\t\tfor (let obj in values(versions))
+\t\t\t\t\t\tif (obj.repo === req.args?.repo)
+\t\t\t\t\t\t\treturn { version: obj.version };
+\t\t\t\t}
+
+\t\t\t\tconst dash_id = replace(req.args.repo, /[^A-Za-z0-9_]/g, '_');
+\t\t\t\tif (lstat(`${SDL_DIR}/ui/${dash_id}/index.html`))
+\t\t\t\t\treturn { version: '自带' };
+
+\t\t\t\treturn { version: null };"""
+if "SDL_DIR}/ui/${dash_id}/index.html" not in rpcd_text:
+    if old_ver not in rpcd_text:
+        raise SystemExit("dashboard version lookup not found")
+    rpcd.write_text(rpcd_text.replace(old_ver, new_ver, 1))
 PY
 
 cp "$GITHUB_WORKSPACE/imagebuilder/sdk-fchomo.config" .config
@@ -256,11 +357,13 @@ if [ "$found" != "1" ]; then
 fi
 require_pkg "$OUT" mihomo
 require_pkg "$OUT" luci-app-fchomo
-if [ "$(find build_dir -path '*luci-app-fchomo*/usr/share/fchomo/ui/index.html' | wc -l)" -eq 0 ]; then
-	echo "ERROR: built luci-app-fchomo does not contain the prebuilt dashboard"
-	find build_dir -path '*luci-app-fchomo*' -name 'index.html' | head -20 || true
-	exit 1
-fi
+for dash_id in zephyruso_zashboard metacubex_metacubexd metacubex_yacd_meta metacubex_razord_meta; do
+	if [ "$(find build_dir -path "*luci-app-fchomo*/usr/share/fchomo/ui/$dash_id/index.html" | wc -l)" -eq 0 ]; then
+		echo "ERROR: built luci-app-fchomo does not contain dashboard $dash_id"
+		find build_dir -path '*luci-app-fchomo*' -name 'index.html' | head -20 || true
+		exit 1
+	fi
+done
 sha="$(git -C package/openwrt-fchomo rev-parse HEAD)"
 printf 'sha=%s\n' "$sha" > "$OUT/source.txt"
 echo "fchomo packages:"
